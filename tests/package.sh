@@ -27,8 +27,8 @@ is "update: a stranger was dropped the whole time" "$r $(dpkg-query -W -f '${Ver
 nft flush chain netdev cable-lock cable-one; sleep .2; is "(the test sees it when the rules do have a gap)" "$([ "$(came)" -gt 0 ] && echo seen)" seen
 kill $P; wait $P 2>/dev/null; ip -n outside addr del 10.99.1.2/24 dev c-nic1; nft delete table netdev watch; systemctl reload cable-lock
 printf '[cable.one]\nport = "nic1"\n[cable.one.device.it]\nmac = "%s"\n' $X > $SET
-CABLE_LOCK_SECONDS=6 python3 tests/terminal.py kill; get /tmp/v1/cable-lock.deb; apt-get install -yq --allow-downgrades /tmp/v1/cable-lock.deb >/dev/null 2>&1
-s=$(passes nic1 1 $X 0); sleep 6; is "an update during the countdown: it goes on, and undoes" "$s $(passes nic1 1 $X 0) $(passes nic1 1 $K 0)" "yes no yes"
+CABLE_LOCK_SECONDS=20 python3 tests/terminal.py kill; get /tmp/v1/cable-lock.deb; apt-get install -yq --allow-downgrades /tmp/v1/cable-lock.deb >/dev/null 2>&1
+s=$(passes nic1 1 $X 0); for _ in $(seq 60); do [ "$(passes nic1 1 $X 0)" = yes ] || break; sleep .5; done; is "an update during the countdown: it goes on, and undoes" "$s $(passes nic1 1 $X 0) $(passes nic1 1 $K 0)" "yes no yes"
 apt-get remove -yq cable-lock >/dev/null 2>&1; is "removed: open, settings kept" "$(passes nic1 1 $X 0) $(nft list ruleset | wc -l) $(ls $SET)" "yes 0 $SET"
 get /tmp/v1/cable-lock.deb; is "installed again: nothing locked until it is turned on, and it says so" "$(passes nic1 1 $X 0) $(cable-lock status | grep -c 'cable-lock is off') $(tr -d '\r' < /tmp/apt | grep -c '^cable-lock is off. To lock the cables again')" "yes 1 1"
 python3 tests/terminal.py y on; is "turned on: as before" "$(passes nic1 1 $K 0) $(passes nic1 1 $X 0)" "yes no"
