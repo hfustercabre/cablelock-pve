@@ -645,6 +645,8 @@ class Menu:
             elif k == SPACE:
                 if d['devices'].pop(at, None) is None:
                     d['devices'][at] = {'seen': all_[at], 'name': '', 'typed': False}
+            elif not d['devices']:
+                self.ui.say('Choose a device first, with the space bar.', 'The last line goes on without one.')
             elif self.name_devices(d):
                 return True
 
