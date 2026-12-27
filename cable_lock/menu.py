@@ -627,11 +627,15 @@ class Menu:
                     x['seen'] = {**x['seen'], **{v: i or x['seen'].get(v, '') for v, i in found[m].items()}}
             all_ = {**found, **{m: x['seen'] for m, x in d['devices'].items()}}
             rows = [Row(f"Which devices belong on {d['name']}?", colour='bold'), Row("A device that is off now isn't in this list, and will be blocked. The switch or access point at the other end counts too."), *hint, Row(),
-                    *(Row(f"[{'x' if m in d['devices'] else ' '}] {self.line(m, v)}", m) for m, v in all_.items()), Row('Type one', 'type'), Row('Look again', 'again')]
+                    *(Row(f"[{'x' if m in d['devices'] else ' '}] {self.line(m, v)}", m) for m, v in all_.items()), Row('Type one', 'type'), Row('Look again', 'again'),
+                    *[Row('Go on without a device', 'none')] * (not d['devices'])]
             k, at = self.ui.pick(rows, 'space choose   → next   ← back', start=at, also=(SPACE,))
             if k == BACK:
                 return False
-            if at == 'again':
+            if at == 'none':
+                if k == NEXT:
+                    return True
+            elif at == 'again':
                 found = self.seen(d['port'])
             elif at == 'type':
                 x = self.type_device()
