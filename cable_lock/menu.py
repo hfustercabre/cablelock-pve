@@ -7,7 +7,7 @@ import threading
 import time
 
 from . import change, keys, network, rules, screen, settings
-from .screen import BACK, NEXT, SPACE, TICK, Row
+from .screen import BACK, NEXT, TICK, Row
 
 FAIL = (*keys.FAIL, change.Refused, settings.Wrong)
 STEPS = ('Ports', 'Devices', 'VLANs', 'Keys', 'Test email', 'Summary')
@@ -288,7 +288,7 @@ class Menu:
                 *(Row(f'{n} keeps the key saved before. To save another: Accept the key that it shows now.', colour='yellow') for n in keys.outdated(self.base, self.s) if n not in self.keys),
                 Row(f'They are undone in {change.how_long()} unless you confirm them.' if moves else 'cable-lock is off: they are saved for when you turn it on.' if change.is_off() else 'No rule changes: they are saved at once.'),
                 Row(), Row('Apply', 'yes')]
-        k, _ = self.ui.pick(rows, '→ apply   ← back')
+        k, _ = self.ui.pick(rows)
         if k != NEXT:
             return False
         self.ui.busy('Applying…')
@@ -410,7 +410,7 @@ class Menu:
         f = keys.fingerprint(how, key)
         rows = [Row(f'{name} shows {what}:', colour='bold'), Row(), *(Row('  ' + f[i:i + 50]) for i in range(0, len(f), 50)), Row(), Row('If you can, compare it with the one on the device. From now on, another one gives an email.'),
                 *[Row('If the device renews its certificate by itself, each renewal gives one too.')] * (how == 'certificate'), Row(), Row('Trust it', 'yes')]
-        return self.ui.pick(rows, '→ trust it   ← back')[0] == NEXT
+        return self.ui.pick(rows)[0] == NEXT
 
     def put_check(self, s, name, r):
         d = settings.devices(s)[name][0]
@@ -456,8 +456,6 @@ class Menu:
             k, at = self.ui.pick(rows, start=at)
             if k == BACK:
                 return
-            if k != NEXT:
-                continue
             if at == 'replace':
                 found = self.one_device(self.s['cable'][c]['port'], f'Which device takes the place of {name}?', d['vlans'])
                 r = found and self.key_check(name, found[0], next((i for i in found[1].values() if i), ''))
@@ -523,42 +521,40 @@ class Menu:
 
     # Cables
 
-    def vlan_rows(self, vlans, open_, devices):
+    @staticmethod
+    def vlan_rows(vlans, open_, devices):
         """each VLAN of a cable and who may use it. devices: {name: its VLANs}"""
         def who(v):
             names = [n for n, x in devices.items() if v in x]
             return 'anyone' if v in open_ else 'only ' + ', '.join(names) if names else 'nobody'
-        return [Row(f"{'untagged' if v == 0 else f'VLAN {v}':<10} {who(v)}", v) for v in vlans]
+        return [Row(f"{'untagged' if v == 0 else f'VLAN {v}':<10} {who(v)}", v, space=True) for v in vlans]
 
-    def vlans(self, port, open_, devices, also=()):
-        """Changes open_, a set. True for next, False for back."""
+    def vlans(self, port, open_, devices, also=(), done='Continue'):
+        """Changes open_, a set. True to go on, False for back. done: the line that goes on"""
         extra, at = set(also), None
         while True:
             all_ = sorted({*extra, *open_, *(v for x in devices.values() for v in x)})
-            rows = [Row(f'Who may use each VLAN of {port}?', colour='bold'), Row('Anyone: for a Wi-Fi or a guest network. If not, only its devices.'), Row(), *self.vlan_rows(all_, open_, devices), Row('Another VLAN', 'more')]
-            k, at = self.ui.pick(rows, 'space change   → next   ← back', start=at, also=(SPACE,))
-            if at == 'more' and k != BACK:
+            rows = [Row(f'Who may use each VLAN of {port}?', colour='bold'), Row('Anyone: for a Wi-Fi or a guest network. If not, only its devices.'), Row(), *self.vlan_rows(all_, open_, devices), Row('Another VLAN', 'more'), Row(), Row(done, 'go')]
+            k, at = self.ui.pick(rows, start=at)
+            if k == BACK or at == 'go':
+                return k == NEXT
+            if at == 'more':
                 v = self.ui.ask(['Which VLAN may anyone use? 0 is untagged.'], 'VLAN', test=numbers)
                 extra.update(v or ())
                 open_.update(v or ())
                 at = v[0] if v else at
-            elif k == SPACE:
+            else:
                 open_ ^= {at}
                 extra.add(at)
-            elif k in (NEXT, BACK):
-                return k == NEXT
 
     def cable(self, c):
         """the right column of a locked cable"""
         at = None
         while c in self.s['cable']:
-            k, at = self.ui.pick(lambda: self.cable_rows(c), start=at, also=('a',), tick=lambda: change.pending() and True)
-            if k in (BACK, TICK):
-                return
-            if k == 'a':
-                self.apply()
+            self.ui.left = [a for a, _ in self.items()]     # with "Apply" as soon as there is something to apply
+            k, at = self.ui.pick(lambda: self.cable_rows(c), '↑↓ move   Enter choose   ← back', at, ('left',), lambda: change.pending() and True)
             if k != NEXT:
-                continue
+                return
             what, x = at
             if what == 'device':
                 self.device(c, x)
@@ -568,7 +564,7 @@ class Menu:
                 here = self.s['cable'][c]
                 open_ = set(here['open_vlans'])
                 seen = {v for x in self.seen(here['port']).values() for v in x}
-                self.vlans(here['port'], open_, {n: d['vlans'] for n, d in here['device'].items()}, seen)
+                self.vlans(here['port'], open_, {n: d['vlans'] for n, d in here['device'].items()}, seen, 'Done')
                 self.set(lambda s: s['cable'][c].update(open_vlans=sorted(open_)))
             elif what == 'rename':
                 new = self.ui.ask([f'Now: {c}'], 'Name', c, self.free_cable(c))
@@ -595,22 +591,19 @@ class Menu:
                 if x['why']:
                     rows.append(Row(f'    {p:<15} {x["why"]}', colour='dim'))
                 else:
-                    rows.append(Row(f"[{'x' if p in chosen else ' '}] {p:<15} {x['bridge'][:10]:<10} " + (f'{n} device{"s" * (n != 1)}' if x['cable'] else 'no cable'), p))
+                    rows.append(Row(f"[{'x' if p in chosen else ' '}] {p:<15} {x['bridge'][:10]:<10} " + (f'{n} device{"s" * (n != 1)}' if x['cable'] else 'no cable'), p, space=True))
                     if x['manage']:
                         rows.append(Row('    you manage Proxmox through this one', colour='yellow'))
-            k, at = self.ui.pick(rows, 'space choose   → next   ← leave', start=at, also=(SPACE,))
-            if k == SPACE and at:
-                if at in chosen:
-                    chosen.remove(at)
-                    self.drafts.pop(at, None)       # its names are free again
-                else:
-                    chosen.append(at)
-            elif k == BACK:
-                return False
-            elif k == NEXT and chosen:
-                return True
-            elif k == NEXT:
-                self.ui.say('Choose at least one port, with the space bar.')
+            n = len(chosen)
+            rows += [Row(), Row(f'Continue with {n} port{"s" * (n > 1)}', 'go') if n else Row('Choose at least one port to continue.', colour='dim')]
+            k, at = self.ui.pick(rows, '↑↓ move   Enter choose   Esc leave', start=at)
+            if k == BACK or at == 'go':
+                return k == NEXT
+            if at in chosen:
+                chosen.remove(at)
+                self.drafts.pop(at, None)       # its names are free again
+            elif at:
+                chosen.append(at)
 
     def ask_name(self, d):
         def test(x):
@@ -627,15 +620,15 @@ class Menu:
             for m, x in d['devices'].items():       # what was seen of it since it was chosen counts too
                 if m in found and not x['typed']:
                     x['seen'] = {**x['seen'], **{v: i or x['seen'].get(v, '') for v, i in found[m].items()}}
-            all_ = {**found, **{m: x['seen'] for m, x in d['devices'].items()}}
+            all_, n = {**found, **{m: x['seen'] for m, x in d['devices'].items()}}, len(d['devices'])
             rows = [Row(f"Which devices belong on {d['name']}?", colour='bold'), Row("A device that is off now isn't in this list, and will be blocked. The switch or access point at the other end counts too."), *hint, Row(),
-                    *(Row(f"[{'x' if m in d['devices'] else ' '}] {self.line(m, v)}", m) for m, v in all_.items()), Row('Type one', 'type'), Row('Look again', 'again'),
-                    *[Row('Go on without a device', 'none')] * (not d['devices'])]
-            k, at = self.ui.pick(rows, 'space choose   → next   ← back', start=at, also=(SPACE,))
+                    *(Row(f"[{'x' if m in d['devices'] else ' '}] {self.line(m, v)}", m, space=True) for m, v in all_.items()), Row('Add one by its MAC', 'type'), Row('Look again', 'again'), Row(),
+                    Row(f'Continue with {n} device{"s" * (n > 1)}' if n else 'Continue without a device', 'go')]
+            k, at = self.ui.pick(rows, start=at)
             if k == BACK:
                 return False
-            if at == 'none':
-                if k == NEXT:
+            if at == 'go':
+                if self.name_devices(d):
                     return True
             elif at == 'again':
                 found = self.seen(d['port'])
@@ -644,13 +637,8 @@ class Menu:
                 if x:
                     d['devices'].setdefault(x[0], {'name': ''}).update(seen=x[1], typed=True)
                     at = x[0]
-            elif k == SPACE:
-                if d['devices'].pop(at, None) is None:
-                    d['devices'][at] = {'seen': all_[at], 'name': '', 'typed': False}
-            elif not d['devices']:
-                self.ui.say('Choose a device first, with the space bar.', 'The last line goes on without one.')
-            elif self.name_devices(d):
-                return True
+            elif d['devices'].pop(at, None) is None:
+                d['devices'][at] = {'seen': all_[at], 'name': '', 'typed': False}
 
     def name_devices(self, d):
         for m, x in d['devices'].items():
@@ -716,8 +704,8 @@ class Menu:
     def draft(self, port):
         return self.drafts.setdefault(port, {'port': port, 'name': '', 'devices': {}, 'open': set()})
 
-    def steps(self, plan):
-        """Goes through [(line of the left column, the question)], forwards and back: each is told if it's reached going back. False if the user leaves at the start."""
+    def steps(self, plan, leave):
+        """Goes through [(line of the left column, the question)], forwards and back: each is told if it's reached going back. False if the user leaves at the start. leave: asks if that was meant"""
         i, back, left = 0, False, [(f'{n} {t}', '', '') for n, t in enumerate(STEPS, 1)]
         while i < len(plan()):
             step, ask = plan()[i]
@@ -725,7 +713,9 @@ class Menu:
             back = not ask(back)
             i += -1 if back else 1
             if i < 0:
-                return False
+                if leave():
+                    return False
+                i = 0
         return True
 
     def of_port(self, d):
@@ -745,12 +735,12 @@ class Menu:
 
         def plan():
             return [(0, lambda _: self.ask_ports(chosen)), *(q for p in chosen for q in self.of_port(self.draft(p))), (4, lambda _: self.ask_mail()), (5, summary)]
-        return self.steps(plan)
+        return self.steps(plan, lambda: self.ui.yes('Leave the setup?', 'Your answers are lost. Nothing is locked or saved.'))
 
     def lock(self, port):
         self.drafts = {}
         d = self.draft(port)
-        if self.steps(lambda: self.of_port(d)):
+        if self.steps(lambda: self.of_port(d), lambda: not d['name'] or self.ui.yes(f'Stop locking {port}?', 'Your answers for it are lost.')):
             self.take(d)
 
     # The menu itself
@@ -798,19 +788,32 @@ class Menu:
 
     def once(self):
         """One choice in the menu. False to leave."""
-        k, item = self.ui.walk(self.items, self.right, '↑↓ choose   → go in   a apply   q quit', also=('a', 'q'), tick=lambda: change.pending() and True)
+        k, item = self.ui.walk(self.items, self.right, '↑↓ move   Enter or → go in   q quit', also=('right', 'q'), tick=lambda: change.pending() and True)
+        try:
+            return self.do(k, item)
+        finally:
+            now = [v for _, v in self.items()]
+            if item in now:                 # "Apply" may have come or gone above it
+                self.ui.at = now.index(item)
+            elif item[0] == 'apply':        # the first cable, not the line that takes its place
+                self.ui.at = 0
+
+    def do(self, k, item):
+        """what was chosen in the left column. False to leave"""
+        if k == 'right' and item[0] not in ('cable', 'port'):       # it only goes to the other column: it does nothing by itself
+            return True
         if k == TICK:           # applied from another window
             self.countdown()
         elif k == 'q':
             n = len(self.changes())
             if not n or self.ui.yes(f'Leave without applying {n} change{"s" * (n > 1)}?'):
                 return False
-        elif k == 'a' or item[0] == 'apply':
+        elif item[0] == 'apply':
             self.apply()
         elif item[0] == 'cable':
             self.cable(item[1])
         elif item[0] == 'port' and not self.watch.ports.get(item[1], {'why': 1})['why']:
-            if self.ui.pick(lambda p=item[1]: self.port_rows(p))[0] == NEXT and not self.watch.ports.get(item[1], {'why': 1})['why']:     # it may be gone by now
+            if self.ui.pick(lambda p=item[1]: self.port_rows(p), '↑↓ move   Enter choose   ← back', also=('left',))[0] == NEXT and not self.watch.ports.get(item[1], {'why': 1})['why']:     # it may be gone by now
                 at = self.ui.at
                 self.lock(item[1])
                 cables = [x['port'] for x in self.s['cable'].values()]

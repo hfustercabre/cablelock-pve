@@ -6,19 +6,20 @@ import textwrap
 
 WIDE, HIGH, LEFT = 80, 24, 25       # the smallest window, and the width of the left column
 BACK, NEXT, SPACE, TICK = 'back', 'next', 'space', 'tick'
-KEYS = {curses.KEY_LEFT: BACK, 27: BACK, curses.KEY_RIGHT: NEXT, 10: NEXT, 13: NEXT, curses.KEY_ENTER: NEXT, 32: SPACE}
+KEYS = {27: BACK, 10: NEXT, 13: NEXT, curses.KEY_ENTER: NEXT, 32: SPACE}
 
 
 class Row:
-    """One line of the right column. With a value it can be chosen."""
-    def __init__(self, text='', value=None, colour=''):
-        self.text, self.value, self.colour = text, value, colour
+    """One line of the right column. With a value it can be chosen. space: the space bar does the same on it as Enter"""
+    def __init__(self, text='', value=None, colour='', space=False):
+        self.text, self.value, self.colour, self.space = text, value, colour, space
 
 
 class Screen:
     def __init__(self, window):
         self.w = window
         self.top = 0                    # the first line that is shown on the right
+        self.line, self.in_sight = 0, True      # where the chosen line is, and if that is on the screen
         self.left, self.at = [], 0      # [(text, mark, colour)], and the line where you are
         self.state = lambda: ('', '')   # what the top line says on the right, and its colour
         curses.set_escdelay(25)
@@ -70,6 +71,8 @@ class Screen:
                 lines.append((i, r.text))
         room = h - 4
         top = self.top = max(0, min(line_of.get(sel, 0) - room // 2 if top is None else top, len(lines) - room)) if not on_left else 0
+        self.line = line_of.get(sel, top)
+        self.in_sight = top <= self.line < top + room
         for y, (i, text) in enumerate(lines[top:top + room], 2):
             here = i == sel and not on_left
             self.put(y, LEFT + 2, text[:w - LEFT - 3].ljust(w - LEFT - 3 if here else 0), curses.A_REVERSE if here else self.colours[rows[i].colour])
@@ -77,20 +80,20 @@ class Screen:
             self.put(2, w - 8, ' more ↑', curses.A_DIM)
         if top + room < len(lines):
             self.put(h - 2, w - 8, ' more ↓', curses.A_DIM)
-        self.put(h - 1, 1, foot[:w - 2], curses.A_DIM)
+        self.put(h - 1, 1, (foot if self.in_sight else foot.replace('Enter choose', 'Enter show more'))[:w - 2], curses.A_DIM)
         self.w.refresh()
         return True
 
     def key(self):
-        """one of the names above, up, down, a letter, or TICK"""
+        """one of the names above, an arrow, a letter, or TICK"""
         k = self.w.getch()
         if k in (-1, curses.KEY_RESIZE):
             return TICK
-        return KEYS.get(k) or {curses.KEY_UP: 'up', curses.KEY_DOWN: 'down', curses.KEY_BACKSPACE: 'rub', 127: 'rub', 8: 'rub'}.get(k) or (chr(k) if 32 < k < 127 else TICK)
+        return KEYS.get(k) or {curses.KEY_UP: 'up', curses.KEY_DOWN: 'down', curses.KEY_LEFT: 'left', curses.KEY_RIGHT: 'right', curses.KEY_BACKSPACE: 'rub', 127: 'rub', 8: 'rub'}.get(k) or (chr(k) if 32 < k < 127 else TICK)
 
-    def pick(self, rows, foot='↑↓ choose   → go in   ← back', start=None, also=(), tick=None):
+    def pick(self, rows, foot='↑↓ move   Enter choose   Esc back', start=None, also=(), tick=None):
         """The user chooses a line: gives (what they pressed, its value). rows: the lines, or what gives them, asked again at each draw.
-        also: letters, or SPACE, that end it too. tick: called at each draw; what it gives, if anything, ends it as (TICK, that)."""
+        Enter does what the chosen line says, so only when it is in sight. also: other keys that end it too. tick: called at each draw; what it gives, if anything, ends it as (TICK, that)."""
         value, first, top = start, True, 0
         while True:
             now = rows() if callable(rows) else rows
@@ -103,7 +106,11 @@ class Screen:
             if x is not None:
                 return TICK, x
             k = self.key()
-            if k in ('up', 'down') and len(can) < 2:
+            if k == SPACE and can and now[sel].space:
+                k = NEXT
+            if k == NEXT and not self.in_sight:
+                top = min(self.top + self.w.getmaxyx()[0] - 5, self.line)
+            elif k in ('up', 'down') and len(can) < 2:
                 top = max(0, self.top + (1 if k == 'down' else -1))
             elif k in ('up', 'down'):
                 sel = can[(can.index(sel) + (1 if k == 'down' else -1)) % len(can)]
@@ -113,16 +120,15 @@ class Screen:
 
     def walk(self, items, right, foot, also=(), tick=None):
         """The user moves in the left column. items: what gives [((text, mark, colour), value)]; a value of None can't be chosen.
-        right: what gives the lines on the right for a value."""
+        right: what gives the lines on the right for a value. Gives (what they pressed, or TICK if tick gave something; the value of the line where they are)."""
         while True:
             all_ = items()
             self.left = [a for a, _ in all_]
             can = [i for i, (_, v) in enumerate(all_) if v is not None]
             self.at = min(can, key=lambda i: abs(i - self.at))
             shown = self.draw(right(all_[self.at][1]), -1, foot, on_left=True)
-            x = tick() if tick else None
-            if x is not None:
-                return TICK, x
+            if tick and tick() is not None:
+                return TICK, all_[self.at][1]
             k = self.key()
             if k in ('up', 'down'):
                 self.at = can[(can.index(self.at) + (1 if k == 'down' else -1)) % len(can)]
