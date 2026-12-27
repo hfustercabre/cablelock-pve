@@ -14,7 +14,7 @@ import time
 import pyte
 
 sys.path.insert(0, '/usr/lib/cable-lock')
-from cable_lock import settings     # noqa: E402
+from cable_lock import change, settings     # noqa: E402
 
 UP, DOWN, LEFT, RIGHT, ENTER = '\x1bOA', '\x1bOB', '\x1bOD', '\x1bOC', '\r'
 SW, KVM, PC, X = '02:00:00:00:00:10', '02:00:00:00:00:20', '02:00:00:00:00:30', '02:00:00:00:00:66'
@@ -241,6 +241,8 @@ def setup():
     t.see('Does everything still work?')
     t.see('Undoing in 0:')
     ok('setup: the new rules are in use during the countdown', not talk('nic1', X) and talk('nic1', SW))
+    top = t.text().splitlines()[0]
+    ok('countdown: the top line says what it waits for', 'waiting for your yes' in top and 'not' not in top)
     t.press(ENTER, ' ', 'q')
     t.read(.5)
     ok('countdown: Enter, space and q are no answer', 'Does everything still work?' in t.text() and not read(CONFIRMED))
@@ -719,7 +721,8 @@ def windows():
     t.see('1 change not applied   ● all cables on')
     ok('turned on with changes: they stay', ', 98' not in read(CONFIRMED) and not talk('nic1', SW))
     t.press('a')
-    t.see('They are undone in 2 minutes')
+    t.see('They are undone in 30 seconds unless')
+    ok('the list says the time that there is', [change.how_long(s) for s in (60, 90, 120, 300)] == ['1 minute', '90 seconds', '2 minutes', '5 minutes'])
     subprocess.run(['cable-lock', 'off'], input='y\n', text=True, capture_output=True)
     t.press(ENTER)
     t.see('cable-lock is off: they are saved')

@@ -89,6 +89,8 @@ class Menu:
         return r + ['A new UniFi API key'] * bool(self.api)
 
     def state(self):
+        if change.pending():
+            return 'waiting for your yes', 'yellow'
         n = len(self.changes())
         more = f'{n} change{"s" * (n > 1)} not applied   ' if n else ''
         if change.is_off():
@@ -284,7 +286,7 @@ class Menu:
         gone = [x['port'] for x in self.s['cable'].values() if not rules.there(x['port'])]
         rows = [*[Row('The saved copy of the settings is damaged: without your yes, nothing stays locked.', colour='red'), Row()] * (moves and change.damaged()), Row('These changes will be applied:', colour='bold'), Row(), *(Row('  ' + l) for l in lines), Row(), *(Row(f"{p} isn't there now.", colour='yellow') for p in gone),
                 *(Row(f'{n} keeps the key saved before. To save another: Accept the key that it shows now.', colour='yellow') for n in keys.outdated(self.base, self.s) if n not in self.keys),
-                Row('They are undone in 2 minutes unless you confirm them.' if moves else 'cable-lock is off: they are saved for when you turn it on.' if change.is_off() else 'No rule changes: they are saved at once.'),
+                Row(f'They are undone in {change.how_long()} unless you confirm them.' if moves else 'cable-lock is off: they are saved for when you turn it on.' if change.is_off() else 'No rule changes: they are saved at once.'),
                 Row(), Row('Apply', 'yes')]
         k, _ = self.ui.pick(rows, '→ apply   ← back')
         if k != NEXT:

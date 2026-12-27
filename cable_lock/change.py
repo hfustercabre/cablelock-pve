@@ -132,6 +132,11 @@ def left(p):
     return max(0, round(p['until'] - time.monotonic()))
 
 
+def how_long(s=SECONDS):
+    """the time for a yes, in words"""
+    return f'{s} seconds' if s % 60 else f'{s // 60} minute' + 's' * (s > 60)
+
+
 def edited():
     """Does the settings file have something that isn't in use? A wrong file counts too."""
     try:
