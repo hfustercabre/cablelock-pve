@@ -217,12 +217,12 @@ class Menu:
             p = change.pending()
             t = change.left(p) if p else 0
             until[0] = p['until'] if p else until[0]
-            return [Row('The new rules are in use.', colour='bold'), Row(), Row('Does everything still work?'), Row(), Row('  y   yes, keep them'), Row('  n   no, undo them now'), Row(),
+            return [Row('The new rules are in use.', colour='bold'), Row(), Row('Does everything still work?'), Row(), Row('  y - yes, keep them'), Row('  n - no, undo them now'), Row(),
                     Row(f'Undoing in {t // 60}:{t % 60:02}', colour='yellow'), Row(), Row(f'Without an answer, or if this window closes, {back}.')]
         until = [0]
         before, back = change.in_use(), 'it is off again' if change.is_off() else 'nothing stays locked' if change.damaged() else 'the earlier rules come back'
         while True:
-            k, _ = self.ui.pick(rows, 'y yes   n no', also=('y', 'n'), tick=lambda: None if change.pending() else True)
+            k, _ = self.ui.pick(rows, 'y - yes   n - no', also=('y', 'n'), tick=lambda: None if change.pending() else True, cancel=False)
             if k == 'y':
                 self.ui.busy('Saving…')
                 if change.confirm():
@@ -552,7 +552,7 @@ class Menu:
         at = None
         while c in self.s['cable']:
             self.ui.left = [a for a, _ in self.items()]     # with "Apply" as soon as there is something to apply
-            k, at = self.ui.pick(lambda: self.cable_rows(c), '↑↓ move   Enter choose   ← back', at, ('left',), lambda: change.pending() and True)
+            k, at = self.ui.pick(lambda: self.cable_rows(c), '↑↓ - move   Enter - choose   ← - back', at, ('left',), lambda: change.pending() and True)
             if k != NEXT:
                 return
             what, x = at
@@ -596,7 +596,7 @@ class Menu:
                         rows.append(Row('    you manage Proxmox through this one', colour='yellow'))
             n = len(chosen)
             rows += [Row(), Row(f'Continue with {n} port{"s" * (n > 1)}', 'go') if n else Row('Choose at least one port to continue.', colour='dim')]
-            k, at = self.ui.pick(rows, '↑↓ move   Enter choose   Esc leave', start=at)
+            k, at = self.ui.pick(rows, '↑↓ - move   Enter - choose', start=at)
             if k == BACK or at == 'go':
                 return k == NEXT
             if at in chosen:
@@ -705,18 +705,24 @@ class Menu:
         return self.drafts.setdefault(port, {'port': port, 'name': '', 'devices': {}, 'open': set()})
 
     def steps(self, plan, leave):
-        """Goes through [(line of the left column, the question)], forwards and back: each is told if it's reached going back. False if the user leaves at the start. leave: asks if that was meant"""
+        """Goes through [(line of the left column, the question)], forwards and back: each is told if it's reached going back. False if the user leaves, going back from the start or with q. leave: asks if that was meant"""
         i, back, left = 0, False, [(f'{n} {t}', '', '') for n, t in enumerate(STEPS, 1)]
-        while i < len(plan()):
-            step, ask = plan()[i]
-            self.ui.left, self.ui.at = left, step
-            back = not ask(back)
-            i += -1 if back else 1
-            if i < 0:
-                if leave():
-                    return False
-                i = 0
-        return True
+        self.ui.leave = leave
+        try:
+            while i < len(plan()):
+                step, ask = plan()[i]
+                self.ui.left, self.ui.at = left, step
+                back = not ask(back)
+                i += -1 if back else 1
+                if i < 0:
+                    if leave():
+                        return False
+                    i = 0
+            return True
+        except screen.Left:
+            return False
+        finally:
+            self.ui.leave = None
 
     def of_port(self, d):
         return [(1, lambda _: self.ask_name(d)), (1, lambda _: self.ask_devices(d)), (2, lambda _: self.ask_vlans(d)), (3, lambda back: self.ask_keys(d, back))]
@@ -738,10 +744,12 @@ class Menu:
         return self.steps(plan, lambda: self.ui.yes('Leave the setup?', 'Your answers are lost. Nothing is locked or saved.'))
 
     def lock(self, port):
-        self.drafts = {}
+        self.drafts, api = {}, self.api
         d = self.draft(port)
         if self.steps(lambda: self.of_port(d), lambda: not d['name'] or self.ui.yes(f'Stop locking {port}?', 'Your answers for it are lost.')):
             self.take(d)
+        else:
+            self.api = api          # not one typed for this port
 
     # The menu itself
 
@@ -788,7 +796,7 @@ class Menu:
 
     def once(self):
         """One choice in the menu. False to leave."""
-        k, item = self.ui.walk(self.items, self.right, '↑↓ move   Enter or → go in   q quit', also=('right', 'q'), tick=lambda: change.pending() and True)
+        k, item = self.ui.walk(self.items, self.right, '↑↓ - move   Enter or → - go in   q - quit', also=('right', 'q'), tick=lambda: change.pending() and True)
         try:
             return self.do(k, item)
         finally:
@@ -813,7 +821,7 @@ class Menu:
         elif item[0] == 'cable':
             self.cable(item[1])
         elif item[0] == 'port' and not self.watch.ports.get(item[1], {'why': 1})['why']:
-            if self.ui.pick(lambda p=item[1]: self.port_rows(p), '↑↓ move   Enter choose   ← back', also=('left',))[0] == NEXT and not self.watch.ports.get(item[1], {'why': 1})['why']:     # it may be gone by now
+            if self.ui.pick(lambda p=item[1]: self.port_rows(p), '↑↓ - move   Enter - choose   ← - back', also=('left',))[0] == NEXT and not self.watch.ports.get(item[1], {'why': 1})['why']:     # it may be gone by now
                 at = self.ui.at
                 self.lock(item[1])
                 cables = [x['port'] for x in self.s['cable'].values()]

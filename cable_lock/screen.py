@@ -9,6 +9,10 @@ BACK, NEXT, SPACE, TICK = 'back', 'next', 'space', 'tick'
 KEYS = {27: BACK, 10: NEXT, 13: NEXT, curses.KEY_ENTER: NEXT, 32: SPACE}
 
 
+class Left(Exception):
+    """The user cancelled the questions that they were in."""
+
+
 class Row:
     """One line of the right column. With a value it can be chosen. space: the space bar does the same on it as Enter"""
     def __init__(self, text='', value=None, colour='', space=False):
@@ -21,6 +25,7 @@ class Screen:
         self.top = 0                    # the first line that is shown on the right
         self.line, self.in_sight = 0, True      # where the chosen line is, and if that is on the screen
         self.left, self.at = [], 0      # [(text, mark, colour)], and the line where you are
+        self.leave = None               # while there are questions to cancel with q: asks if that was meant
         self.state = lambda: ('', '')   # what the top line says on the right, and its colour
         curses.set_escdelay(25)
         window.keypad(True)
@@ -80,7 +85,7 @@ class Screen:
             self.put(2, w - 8, ' more ↑', curses.A_DIM)
         if top + room < len(lines):
             self.put(h - 2, w - 8, ' more ↓', curses.A_DIM)
-        self.put(h - 1, 1, (foot if self.in_sight else foot.replace('Enter choose', 'Enter show more'))[:w - 2], curses.A_DIM)
+        self.put(h - 1, 1, (foot if self.in_sight else foot.replace('Enter - choose', 'Enter - show more'))[:w - 2], curses.A_DIM)
         self.w.refresh()
         return True
 
@@ -91,10 +96,13 @@ class Screen:
             return TICK
         return KEYS.get(k) or {curses.KEY_UP: 'up', curses.KEY_DOWN: 'down', curses.KEY_LEFT: 'left', curses.KEY_RIGHT: 'right', curses.KEY_BACKSPACE: 'rub', 127: 'rub', 8: 'rub'}.get(k) or (chr(k) if 32 < k < 127 else TICK)
 
-    def pick(self, rows, foot='↑↓ move   Enter choose   Esc back', start=None, also=(), tick=None):
+    def pick(self, rows, foot='↑↓ - move   Enter - choose   Esc - back', start=None, also=(), tick=None, cancel=True):
         """The user chooses a line: gives (what they pressed, its value). rows: the lines, or what gives them, asked again at each draw.
-        Enter does what the chosen line says, so only when it is in sight. also: other keys that end it too. tick: called at each draw; what it gives, if anything, ends it as (TICK, that)."""
+        Enter does what the chosen line says, so only when it is in sight. also: other keys that end it too. tick: called at each draw; what it gives, if anything, ends it as (TICK, that).
+        cancel: q cancels the questions that this one belongs to, if there are any."""
         value, first, top = start, True, 0
+        cancel = cancel and self.leave
+        foot += '   q - cancel' * bool(cancel)
         while True:
             now = rows() if callable(rows) else rows
             can = [i for i, r in enumerate(now) if r.value is not None]
@@ -108,7 +116,10 @@ class Screen:
             k = self.key()
             if k == SPACE and can and now[sel].space:
                 k = NEXT
-            if k == NEXT and not self.in_sight:
+            if k == 'q' and cancel:
+                if shown and cancel():
+                    raise Left
+            elif k == NEXT and not self.in_sight:
                 top = min(self.top + self.w.getmaxyx()[0] - 5, self.line)
             elif k in ('up', 'down') and len(can) < 2:
                 top = max(0, self.top + (1 if k == 'down' else -1))
@@ -137,7 +148,7 @@ class Screen:
 
     def say(self, *lines, colour=''):
         """something to read, until a key"""
-        self.pick([Row(l, colour=colour if i == 0 else '') for i, l in enumerate(lines)], 'Enter to go on')
+        self.pick([Row(l, colour=colour if i == 0 else '') for i, l in enumerate(lines)], 'Enter - continue', cancel=False)
 
     def busy(self, text):
         self.draw([Row(text)], -1, 'Wait a moment')
@@ -145,7 +156,7 @@ class Screen:
     def yes(self, *lines):
         """only y is a yes"""
         while True:
-            k, _ = self.pick([Row(l) for l in lines], 'y yes   n no', also=('y', 'n'))
+            k, _ = self.pick([Row(l) for l in lines], 'y - yes   n - no', also=('y', 'n'), cancel=False)
             if k in ('y', 'n', BACK):
                 return k == 'y'
 
@@ -155,7 +166,7 @@ class Screen:
         while True:
             shown = '•' * len(value) if secret else value
             room = self.w.getmaxyx()[1] - LEFT - 6 - len(label)
-            self.draw([*(Row(l) for l in lines), Row(), Row(f'{label}: {shown[-max(1, room):]}_', colour='bold'), Row(), Row(why, colour='red')], -1, 'Enter to go on   Esc back')
+            self.draw([*(Row(l) for l in lines), Row(), Row(f'{label}: {shown[-max(1, room):]}_', colour='bold'), Row(), Row(why, colour='red')], -1, 'Enter - continue   Esc - back')
             k = self.w.getch()
             if k == 27:
                 return None
