@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The token only reads the code.
+permissions:
+  contents: read
+
+# A newer push to the same pull request cancels its older run; on main every commit keeps its run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Shell scripts
+        run: shellcheck -S warning install.sh package/build.sh package/preinst package/postinst package/prerm package/postrm tests/run.sh tests/inside.sh
+      - name: Everything, in containers of Debian 13
+        run: tests/run.sh

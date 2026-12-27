@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the locked cables and the keys of their devices every 5 minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

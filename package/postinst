@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+[ "$1" = configure ] || exit 0
+[ -d /run/systemd/system ] || exit 0
+systemctl daemon-reload
+systemctl enable --quiet cable-lock.service cable-lock-check.timer
+# Neither of these leaves the cables open for a moment: the first does nothing if it is on, the second replaces the rules in one go
+systemctl start cable-lock.service || echo "The rules did not load: systemctl status cable-lock" >&2
+cable-lock refresh || echo "The rules in use are still those of the earlier version" >&2
+systemctl restart cable-lock-check.timer
+[ ! -e /var/lib/cable-lock/off ] || echo "cable-lock is off. To lock the cables again: cable-lock on"
+[ -e /var/lib/cable-lock/confirmed.toml ] || echo "Run cable-lock to set it up."

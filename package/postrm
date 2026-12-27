@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+case "$1" in remove|purge) ;; *) exit 0 ;; esac
+rm -rf /run/cable-lock /var/lib/prometheus/node-exporter/cable-lock.prom
+[ "$1" = remove ] || rm -rf /etc/cable-lock /var/lib/cable-lock
+[ ! -d /run/systemd/system ] || systemctl daemon-reload

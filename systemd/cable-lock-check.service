@@ -1,0 +1,7 @@
+[Unit]
+Description=Are the cables locked, and do their devices still have their own key?
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/cable-lock check
+TimeoutStartSec=120

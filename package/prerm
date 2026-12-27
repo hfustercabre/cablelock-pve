@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+[ "$1" = remove ] || exit 0
+# Off, and off too if it is installed again: installing never locks anything
+cable-lock retire || nft delete table netdev cable-lock 2>/dev/null || true
+if [ -d /run/systemd/system ]; then
+  systemctl stop cable-lock-undo.service 2>/dev/null || true
+  systemctl disable --quiet --now cable-lock-check.timer cable-lock.service
+fi

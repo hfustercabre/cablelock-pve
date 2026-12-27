@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# An update is let through on a later Proxmox: refusing it would only leave an older cable-lock there
+if [ "$1" = install ]; then
+  case "$(pveversion 2>/dev/null)" in
+    pve-manager/9.*) ;;
+    *) echo "cable-lock needs Proxmox VE 9" >&2; exit 1 ;;
+  esac
+fi

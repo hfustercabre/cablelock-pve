@@ -1,0 +1,103 @@
+# Who gets through a locked cable and who doesn't
+. tests/lib.sh
+load(){ mkdir -p /var/lib/cable-lock; cat > /var/lib/cable-lock/confirmed.toml; systemctl restart cable-lock || { echo "BAD the rules don't load"; exit 1; }; }
+SW=02:00:00:00:00:10 KVM=02:00:00:00:00:20 PC=02:00:00:00:00:30 X=02:00:00:00:00:66
+cable nic1 1; cable nic2 2; cable nic3 3
+is "without rules, a stranger passes" "$(passes nic1 1 $X 0) $(passes nic1 1 $X 20)" "yes yes"
+load <<E
+[cable.switch]
+port = "nic1"
+open_vlans = [90]
+[cable.switch.device.sw]
+mac = "$SW"
+[cable.switch.device.kvm]
+mac = "$KVM"
+vlans = [0, 10]
+[cable.switch.device.pc]
+mac = "$PC"
+vlans = [20]
+[cable.free]
+port = "nic2"
+open_vlans = [0]
+E
+is "a known device on its VLAN: passes" "$(passes nic1 1 $PC 20)" yes
+is "a known device on a VLAN that isn't its own or open: dropped" "$(passes nic1 1 $PC 10) $(passes nic1 1 $PC 0) $(passes nic1 1 $KVM 20)" "no no no"
+is "a device of two VLANs, on both" "$(passes nic1 1 $KVM 0) $(passes nic1 1 $KVM 10)" "yes yes"
+is "an open VLAN: a stranger and a known device pass" "$(passes nic1 1 $X 90) $(passes nic1 1 $KVM 90)" "yes yes"
+is "a stranger: dropped untagged and on the devices' VLANs" "$(passes nic1 1 $X 0) $(passes nic1 1 $X 10) $(passes nic1 1 $X 20)" "no no no"
+is "untagged open to anyone: a stranger passes, on a VLAN it doesn't" "$(passes nic2 2 $X 0) $(passes nic2 2 $X 20)" "yes no"
+is "a port that isn't locked: a stranger passes" "$(passes nic3 3 $X 0)" yes
+# a frame with only a priority (VLAN 0) counts as untagged
+priority(){ # MAC [SECOND TAG] [FIRST TAG] [CABLE] [PORT]: frames dropped after one ARP request with these tags, VLAN 0 if not said
+  python3 - "$1" "${2:-}" "${3:-8100a000}" "${4:-switch}" "${5:-nic1}" <<'P'
+import subprocess, sys
+d = lambda: int(subprocess.run(f"nft list chain netdev cable-lock cable-{sys.argv[4]} | sed -n 's/.*packets \\([0-9]*\\) .*/\\1/p'", shell=True, capture_output=True, text=True).stdout)
+a = d(); m = bytes.fromhex(sys.argv[1].replace(':', ''))
+subprocess.run(['ip', 'netns', 'exec', 'outside', 'python3', '-c', f"import socket; s=socket.socket(17,3); s.bind(('c-{sys.argv[5]}',0)); s.send({bytes([255]*6)+m+bytes.fromhex(sys.argv[3]+sys.argv[2]+'0806')+bytes(46)!r})"], check=True)
+print(d() - a)
+P
+}
+is "a frame with only a priority: the known device passes, a stranger doesn't" "$(priority $SW) $(priority $X)" "0 1"
+is "a second VLAN tag behind the priority, or an outer 802.1ad one: dropped, also for the known device" "$(priority $SW 81000014) $(priority $SW 88a80014)  $(priority $SW '' 88a80014)" "1 1  1"
+is "the same where untagged is open to anyone" "$(priority $X 81000014 8100a000 free nic2) $(priority $X '' 88a80014 free nic2) $(priority $X '' 8100a000 free nic2)" "1 1 0"
+says(){ cable-lock status | tr -s ' '; }
+is "status shows the drops of each cable" "$(says | grep -cE '^switch nic1 on, [1-9][0-9]* dropped|^free nic2 on, [1-9]')" 2
+is "who was dropped is remembered, with its VLAN" "$(python3 - <<'P'
+import sys; sys.path.insert(0, '/usr/lib/cable-lock')
+from cable_lock import change, network
+s = network.seen(change.confirmed())['nic1']
+print(sorted(s['02:00:00:00:00:66']), sorted(s['02:00:00:00:00:30']))
+P
+)" "[0, 10, 20] [0, 10]"
+# a bridge for each VLAN, as in vmbr10 with nic3.10
+ip link add vmbr10 type bridge; ip link set vmbr10 up; ip addr del 10.10.3.1/24 dev nic3.10; ip link set nic3.10 master vmbr10; ip addr add 10.10.3.1/24 dev vmbr10
+load <<E
+[cable.third]
+port = "nic3"
+[cable.third.device.pc]
+mac = "$PC"
+vlans = [10]
+E
+is "one bridge per VLAN: stranger dropped, device passes" "$(passes nic3 3 $X 10) $(passes nic3 3 $PC 10)" "no yes"
+is "the cables of the settings before are open again" "$(passes nic1 1 $X 0)" yes
+# the same with Proxmox itself on a VLAN: that bridge remembers no VLAN, but the neighbours do
+ip link add vmbr3 type bridge; ip link set vmbr3 up; ip link set nic1 master vmbr3; ip link add link vmbr3 name vmbr3.20 type vlan id 20; ip link set vmbr3.20 up; ip link del nic1.20; ip addr add 10.20.1.1/24 dev vmbr3.20
+is "a device on VLAN 20 of a bridge without VLANs is seen on 20, not as untagged" "$(passes nic1 1 $PC 20) $(python3 - <<'P'
+import sys; sys.path.insert(0, '/usr/lib/cable-lock')
+from cable_lock import network
+print(network.heard()['nic1'].get('02:00:00:00:00:30'), network.ports()['nic1']['plain'], network.ports()['nic2']['plain'] or '-')
+P
+)" "yes {20: '10.20.1.2'} vmbr3 -"
+ip link set nic1 nomaster
+# a bridge with VLANs
+ip link add vmbr1 type bridge vlan_filtering 1; ip link set vmbr1 up; ip addr del 10.99.2.1/24 dev nic2; ip link set nic2 master vmbr1; ip addr add 10.99.2.1/24 dev vmbr1
+load <<E
+[cable.second]
+port = "nic2"
+[cable.second.device.pc]
+mac = "$PC"
+E
+is "a bridge with VLANs: stranger dropped, device passes" "$(passes nic2 2 $X 0) $(passes nic2 2 $PC 0)" "no yes"
+is "a bridge, a VLAN interface: refused, they are no cables" "$(for p in vmbr1 nic2.20; do printf '[cable.x]\nport = "%s"\nopen_vlans = [0]\n' $p > $SET; cable-lock apply </dev/null 2>&1 | grep -c 'not a network port'; done | xargs)" "1 1"
+# a port that came after the rules, on a kernel that doesn't lock it by itself
+nft delete chain netdev cable-lock cable-second; s=$(passes nic2 2 $X 0); cable-lock check > /tmp/o; is "a port that came after the rules: locked at the next check" "$s $(passes nic2 2 $X 0) $(grep -c 'loaded again: second' /tmp/o)" "yes no 1"
+systemctl stop cable-lock; cable-lock check >/dev/null; is "the service stopped on purpose: the check doesn't lock again" "$(passes nic2 2 $X 0)" yes; systemctl start cable-lock
+# a missing port
+load <<E
+[cable.gone]
+port = "nic9"
+[cable.gone.device.sw]
+mac = "$SW"
+[cable.first]
+port = "nic1"
+[cable.first.device.pc]
+mac = "$PC"
+E
+rm -f /tmp/mail; for _ in 1 2 3 4; do cable-lock check >/dev/null; done
+is "missing port: the others drop a stranger, 1 email" "$(passes nic1 1 $X 0) $(passes nic1 1 $PC 0) $(grep -c ^Subject: /tmp/mail)" "no yes 1"
+is "the email names the cable and the port" "$(grep -c '^Subject: cable-lock is off: gone$' /tmp/mail) $(grep -c 'A port is missing' /tmp/mail)" "1 1"
+is "status names the missing port" "$(says | grep -c '^gone nic9 off: the port is missing')" 1
+# the program as systemd removes the rules
+systemctl stop cable-lock; is "the service stopped: open" "$(passes nic1 1 $X 0)" yes
+systemctl start cable-lock; is "and started: locked" "$(passes nic1 1 $X 0)" no
+end

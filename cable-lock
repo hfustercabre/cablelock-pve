@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -IB
+import os
+import sys
+
+sys.path.insert(0, os.environ.get('CABLE_LOCK_CODE', '/usr/lib/cable-lock'))
+from cable_lock.cli import main     # noqa: E402
+
+sys.exit(main(sys.argv[1:]))

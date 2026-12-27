@@ -1,0 +1,17 @@
+[Unit]
+Description=Only the known devices on the locked cables
+After=networking.service
+# On before the VMs start, off after they stop. Only an order: they start even if the rules fail
+Before=pve-guests.service
+# Never refused for being started many times in a row
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/cable-lock load
+ExecReload=/usr/sbin/cable-lock load
+ExecStop=/usr/sbin/cable-lock stop
+
+[Install]
+WantedBy=multi-user.target
