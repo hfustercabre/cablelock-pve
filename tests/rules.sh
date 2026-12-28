@@ -50,7 +50,7 @@ print(sorted(s['02:00:00:00:00:66']), sorted(s['02:00:00:00:00:30']))
 P
 )" "[0, 10, 20] [0, 10]"
 # a bridge for each VLAN, as in vmbr10 with nic3.10
-ip link add vmbr10 type bridge; ip link set vmbr10 up; ip addr del 10.10.3.1/24 dev nic3.10; ip link set nic3.10 master vmbr10; ip addr add 10.10.3.1/24 dev vmbr10
+ip link add vmbr10 type bridge; ip link set vmbr10 up; ip addr del 10.110.3.1/24 dev nic3.10; ip link set nic3.10 master vmbr10; ip addr add 10.110.3.1/24 dev vmbr10
 load <<E
 [cable.third]
 port = "nic3"
@@ -61,13 +61,13 @@ E
 is "one bridge per VLAN: stranger dropped, device passes" "$(passes nic3 3 $X 10) $(passes nic3 3 $PC 10)" "no yes"
 is "the cables of the settings before are open again" "$(passes nic1 1 $X 0)" yes
 # the same with Proxmox itself on a VLAN: that bridge remembers no VLAN, but the neighbours do
-ip link add vmbr3 type bridge; ip link set vmbr3 up; ip link set nic1 master vmbr3; ip link add link vmbr3 name vmbr3.20 type vlan id 20; ip link set vmbr3.20 up; ip link del nic1.20; ip addr add 10.20.1.1/24 dev vmbr3.20
+ip link add vmbr3 type bridge; ip link set vmbr3 up; ip link set nic1 master vmbr3; ip link add link vmbr3 name vmbr3.20 type vlan id 20; ip link set vmbr3.20 up; ip link del nic1.20; ip addr add 10.120.1.1/24 dev vmbr3.20
 is "a device on VLAN 20 of a bridge without VLANs is seen on 20, not as untagged" "$(passes nic1 1 $PC 20) $(python3 - <<'P'
 import sys; sys.path.insert(0, '/usr/lib/cable-lock')
 from cable_lock import network
 print(network.heard()['nic1'].get('02:00:00:00:00:30'), network.ports()['nic1']['plain'], network.ports()['nic2']['plain'] or '-')
 P
-)" "yes {20: '10.20.1.2'} vmbr3 -"
+)" "yes {20: '10.120.1.2'} vmbr3 -"
 ip link set nic1 nomaster
 # a bridge with VLANs
 ip link add vmbr1 type bridge vlan_filtering 1; ip link set vmbr1 up; ip addr del 10.99.2.1/24 dev nic2; ip link set nic2 master vmbr1; ip addr add 10.99.2.1/24 dev vmbr1
