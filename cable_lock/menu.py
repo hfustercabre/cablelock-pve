@@ -74,6 +74,7 @@ class Menu:
         self.s = copy.deepcopy(self.base)
         self.refused_api = False            # UniFi didn't accept the saved API key
         self.keys, self.api = {}, ''        # new keys, by device, and a new UniFi API key: saved together with the settings
+        self.trusted = set()                # {(address, certificate)} of UniFi, trusted here and not saved yet
         self.watch.devices = self.watch.dropped = None
         self.watch.again.set()
 
@@ -86,7 +87,11 @@ class Menu:
     def changes(self):
         r = settings.changes(self.base, self.s)
         r += [f'{n}: new key' for n in self.new_keys() if n in settings.devices(self.base) and self.is_new(n)]
-        return r + ['A new UniFi API key'] * bool(self.api)
+        return r + ['A new UniFi API key'] * bool(self.new_api())
+
+    def new_api(self):
+        """the new UniFi API key, if a device needs it"""
+        return self.api if settings.with_unifi(settings.devices(self.s)) else ''
 
     def state(self):
         if change.pending():
@@ -264,7 +269,7 @@ class Menu:
         """After a change was confirmed, here or elsewhere: shows what is in use now. True if changes of this window are lost by that."""
         if self.same_settings():
             return False
-        had, s, new, api = self.changes(), self.s, self.new_keys(), self.api
+        had, s, new, api = self.changes(), self.s, self.new_keys(), self.new_api()
         self.fresh()
         return bool(had) and (s != self.base or any(keys.saved(n) != k for n, k in new.items()) or api not in ('', keys.api_key()))
 
@@ -293,7 +298,7 @@ class Menu:
             return False
         self.ui.busy('Applying…')
         try:
-            waits = change.apply(settings.text(self.s), keys={n: k + '\n' for n, k in self.new_keys().items()}, api_key=self.api, base=self.seen_in_use)
+            waits = change.apply(settings.text(self.s), keys={n: k + '\n' for n, k in self.new_keys().items()}, api_key=self.new_api(), base=self.seen_in_use)
         except change.Changed:
             self.moved()
             return self.apply()         # only turned on or off meanwhile: the list again, with what happens now
@@ -359,8 +364,8 @@ class Menu:
                 if a:
                     host, found = a, self.answers(a)
                 continue
-            r = self.unifi(mac) if x == 'unifi' else x
-            if r and self.trust(name, *r):
+            r = self.unifi(name, mac) if x == 'unifi' else x if self.trust(name, *x) else None
+            if r:
                 return r
 
     def answers(self, host):
@@ -377,21 +382,30 @@ class Menu:
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             return [r for r in pool.map(lambda x: one(*x), ask) if r]
 
-    def unifi(self, mac):
-        old = next((d['address'] for d, _, _ in settings.devices(self.s).values() if d['check'] == 'unifi'), '')
-        a = self.ui.ask(['The address of UniFi, not of the device, with its port: 443 on a UniFi console, 11443 on UniFi OS Server.'], 'Address', old, settings.address)
-        api = self.api or ('' if self.refused_api else keys.api_key())
-        if a and not api:
-            api = self.ui.ask(['An API key of UniFi. You make it in UniFi, in Integrations. It is saved on this machine, for root only.'], 'API key', secret=True, test=self.some)
-            self.api = api or ''
-        if not a or not api:
+    def unifi(self, name, mac):
+        """the same, through UniFi. The API key goes only to a certificate that the user trusts, now or before"""
+        known = settings.with_unifi(settings.devices(self.s))
+        a = self.ui.ask(['The address of UniFi, not of the device, with its port: 443 on a UniFi console, 11443 on UniFi OS Server.'], 'Address', next(iter(known.values()), ''), settings.address)
+        if not a:
             return None
         self.ui.busy('Asking UniFi…')
         try:
             k = keys.show('unifi', a)
-            why = keys.by_unifi(a, k, mac, api)
         except keys.FAIL as x:
-            why = keys.short(x)
+            self.ui.say('It didn\'t work:', keys.short(x), colour='red')
+            return None
+        if (a, k) not in self.trusted and (a, k) not in {(b, self.keys.get(n) or keys.saved(n)) for n, b in known.items()}:
+            if not self.trust(name, 'unifi', a, k):
+                return None
+            self.trusted.add((a, k))
+        api = self.api or ('' if self.refused_api else keys.api_key())
+        if not api:
+            api = self.ui.ask(['An API key of UniFi. You make it in UniFi, in Integrations. It is saved on this machine, for root only.'], 'API key', secret=True, test=self.some)
+            self.api = api or ''
+        if not api:
+            return None
+        self.ui.busy('Asking UniFi…')
+        why = keys.by_unifi(a, k, mac, api)
         if why:
             if 'answers 401' in why or 'answers 403' in why:
                 self.api, self.refused_api = '', True       # the next time it asks for another one
@@ -406,9 +420,9 @@ class Menu:
         return x
 
     def trust(self, name, how, address, key):
-        what = {'ssh': 'its SSH key', 'certificate': 'its certificate', 'unifi': 'the certificate of UniFi, which says that it is online'}[how]
-        f = keys.fingerprint(how, key)
-        rows = [Row(f'{name} shows {what}:', colour='bold'), Row(), *(Row('  ' + f[i:i + 50]) for i in range(0, len(f), 50)), Row(), Row('If you can, compare it with the one on the device. From now on, another one gives an email.'),
+        f, unifi = keys.fingerprint(how, key), how == 'unifi'
+        rows = [Row(f"{'UniFi' if unifi else name} shows its {'SSH key' if how == 'ssh' else 'certificate'}:", colour='bold'), Row(), *(Row('  ' + f[i:i + 50]) for i in range(0, len(f), 50)), Row(),
+                Row(f"If you can, compare it with the one {'that your browser shows for UniFi' if unifi else 'on the device'}. From now on, another one gives an email."), *[Row('Only this one gets the API key.')] * unifi,
                 *[Row('If the device renews its certificate by itself, each renewal gives one too.')] * (how == 'certificate'), Row(), Row('Trust it', 'yes')]
         return self.ui.pick(rows)[0] == NEXT
 

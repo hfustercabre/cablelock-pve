@@ -15,14 +15,6 @@ import sys
 from . import change, keys, rules, settings
 
 
-def yes(question):
-    """Only y and Enter is a yes. None if there is no answer in time, or nobody to give it."""
-    try:
-        return input(question + ' [y/N] ').strip().lower() in ('y', 'yes')
-    except EOFError:
-        return None
-
-
 def countdown():
     """After new rules loaded: the question. They are undone with or without this program."""
     class Late(Exception):
@@ -35,7 +27,7 @@ def countdown():
     signal.signal(signal.SIGALRM, late)
     signal.alarm(change.left(p) + 1 if p else 1)
     try:
-        a = yes(f'The new rules are in use. Does everything still work? Undoing in {change.left(p) if p else 0} seconds.')
+        a = change.yes(f'The new rules are in use. Does everything still work? Undoing in {change.left(p) if p else 0} seconds.')
     except Late:
         a = None
         print()
@@ -66,7 +58,7 @@ def apply():
         print(l)
     for x in new['cable'].values():
         if not rules.there(x['port']):
-            print(f"{x['port']} isn't there now: the rest works, and that cable is locked at most 5 minutes after it appears")
+            print(f"{x['port']} isn't there now: the rest works, and that cable is locked at most 4 minutes after it appears")
     if change.damaged() and not change.is_off():
         print('The saved copy of the settings is damaged: without your yes, nothing stays locked.')
     r = countdown() if change.apply(text, write_file=False) else print('Saved.' + (' cable-lock is off: cable-lock on' if change.is_off() else '')) or 0
@@ -80,7 +72,7 @@ def apply():
 
 
 def off():
-    if not yes('Unlock everything? Any device will work on every cable, and nothing is checked.'):
+    if not change.yes('Unlock everything? Any device will work on every cable, and nothing is checked.'):
         print('Nothing changed.')
         return 1
     change.off()

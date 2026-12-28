@@ -31,11 +31,11 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/hfustercabre/cable-lock/
 [install.sh](install.sh) is short: it downloads the latest package, compares its checksum and installs it with `apt`. The same line updates it. Without the script:
 
 ```bash
-wget -O /tmp/cable-lock.deb https://github.com/hfustercabre/cable-lock/releases/latest/download/cable-lock.deb
+wget -O /root/cable-lock.deb https://github.com/hfustercabre/cable-lock/releases/latest/download/cable-lock.deb
 ```
 
 ```bash
-apt install /tmp/cable-lock.deb
+apt install /root/cable-lock.deb
 ```
 
 The checksum catches a damaged download, not somebody who takes over the GitHub account.
@@ -46,18 +46,23 @@ Installing locks nothing. Run `cable-lock`, and it asks which ports to lock, whi
 
 New rules undo themselves after 2 minutes unless you say that everything still works. That holds too if the window closes, the connection drops or the machine restarts. The countdown can't notice what you don't: a device that was off is still blocked after your yes.
 
+An update of cable-lock keeps your settings and doesn't count down: the new version's rules load at once.
+
 ## What it does
 
 - **On a locked cable** a device passes on its own VLANs, and anyone on the VLANs that you open, such as a guest network. Everything else is dropped as it comes in. Ports that you don't lock stay as they are.
-- **Every 5 minutes** it asks each device for its SSH key or its certificate and compares it with the saved one. A UniFi device shows neither, so UniFi is asked whether it is online.
-- **An email** goes to `root`, through the notifications of Proxmox, after 3 failed checks. Nothing is blocked because of a key.
+- **Every 4 minutes** it asks each device for its SSH key or its certificate and compares it with the saved one. A UniFi device shows neither, so UniFi is asked whether it is online.
+- **An email** goes to `root`, through the notifications of Proxmox, after 4 failed checks. Nothing is blocked because of a key.
 - **Grafana:** if `node_exporter` is installed, the results are written for it. The dashboard is `/usr/share/doc/cable-lock/grafana.json`; its panel Rules also needs the systemd collector of `node_exporter`.
 
 ## What it doesn't do
 
 - A VLAN that you open to anyone is open to whoever connects to that cable. On an access point's cable those are usually the ones of the Wi-Fi.
 - It drops what comes in, not what goes out: a stranger on the cable can still hear what the machine sends to everybody.
-- A copied MAC passes until the key check notices it, up to about 15 minutes later. With "MAC only" nothing notices it.
+- A copied MAC passes until the key check notices it, up to about 16 minutes later, or 22 after the machine starts. With "MAC only" nothing notices it.
+- The key check proves that the real device still answers, not that it is alone on the cable. Nobody notices a copied MAC while the real device stays connected behind the stranger's machine or, with UniFi, anywhere else. Nor one that is unplugged before each check.
+- The cables are open for a moment when the machine starts and shuts down. They also stay open if the rules can't load: then you get an email.
+- It drops frames with two VLAN tags (QinQ), also from known devices.
 - A device needs a fixed address for its key check. If the address changes, you get an email.
 - A device that renews its certificate by itself gives an email at each renewal: use its SSH key instead, or "MAC only".
 - Bonds and Open vSwitch are not supported.

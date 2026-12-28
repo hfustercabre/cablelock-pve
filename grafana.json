@@ -111,7 +111,7 @@
       "id": 2,
       "type": "stat",
       "title": "Last check",
-      "description": "Every 5 minutes, and 10 minutes after a start. The other panels are as old as this.",
+      "description": "Every 4 minutes, and 10 minutes after a start. The other panels are as old as this.",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds}"

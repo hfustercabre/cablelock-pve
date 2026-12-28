@@ -36,6 +36,14 @@ class Changed(Refused):
     """Another window saved other settings meanwhile."""
 
 
+def yes(question):
+    """Only y and Enter is a yes. None if there is no answer in time, or nobody to give it."""
+    try:
+        return input(question + ' [y/N] ').strip().lower() in ('y', 'yes')
+    except EOFError:
+        return None
+
+
 def read(path):
     """'' if there is no such file. A damaged byte becomes a sign that no setting accepts, not an error of another kind."""
     try:
@@ -174,6 +182,8 @@ def _save(p):
     for n in os.listdir(KEYS) if os.path.isdir(KEYS) else []:
         if n not in names:
             remove(os.path.join(KEYS, n))
+    if not settings.with_unifi(names):
+        remove(API_KEY)
 
 
 def _apply(p, waits):

@@ -36,7 +36,7 @@ def text(s, only=None):
                 out.append(f'    ether type != {{ 8021q, 8021ad }} {allowed}accept')
                 out.append(f'    vlan id 0 vlan type != {{ 8021q, 8021ad }} {allowed}accept')
             else:
-                out.append(f'    vlan id {v} {allowed}accept')
+                out.append(f'    vlan id {v} vlan type != {{ 8021q, 8021ad }} {allowed}accept')
         out += [f'    ether type != 8021q update @untagged-{c} {{ ether saddr }}',
                 f'    ether type 8021q update @tagged-{c} {{ ether saddr . vlan id }}',
                 '    counter drop', '  }']

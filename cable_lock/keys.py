@@ -18,9 +18,10 @@ from email.utils import formatdate, make_msgid
 
 from . import change, network, rules, settings
 
+KEY = re.compile(r'[!-~]+ (ssh-ed25519|ecdsa-sha2-nistp[0-9]+|ssh-rsa) [A-Za-z0-9+/]+=*')      # a line of ssh-keyscan with a key
 STATE = os.path.join(change.RUN, 'keys.json')       # in memory: a full disk doesn't stop the emails
 NUMBERS = os.environ.get('CABLE_LOCK_NUMBERS', '/var/lib/prometheus/node-exporter/cable-lock.prom')   # Prometheus reads this folder through node_exporter
-TRIES = 3   # failed checks since it was last right. More than one: a restart, and the 5 minutes that a bridge remembers an unplugged device
+TRIES = 4   # failed checks since it was last right. A device that is switched off can count twice, as a bridge remembers it for 5 minutes, and then it takes time to start
 WAIT = int(os.environ.get('CABLE_LOCK_WAIT', '6'))      # seconds for an answer
 RULES, SELF = settings.RESERVED     # the rules and this check, among the devices: they can fail too
 FAIL = (OSError, ValueError, LookupError, TypeError, http.client.HTTPException, subprocess.SubprocessError)
@@ -69,8 +70,8 @@ def show(how, address):
     host, port = address.split(':')
     for kind in ('ed25519', 'ecdsa', 'rsa'):
         r = rules.run('ssh-keyscan', '-T', str(WAIT), '-t', kind, '-p', port, host)
-        for l in r.stdout.splitlines():
-            if l and not l.startswith('#'):     # newer versions add a comment
+        for l in r.stdout.split('\n'):
+            if KEY.fullmatch(l):    # newer versions add a comment, with a text that the device chooses
                 return l
     raise OSError('no SSH key')
 
@@ -197,9 +198,11 @@ def numbers(s, r, d):
          *(f'cable_lock_dropped_frames_total{{cable="{c}"}} {n}' for c, n in d.items() if n is not None),
          '# HELP cable_lock_key The key of this device: 0 wrong, 1 right, 2 not confirmed, 3 not connected', '# TYPE cable_lock_key gauge',
          *(f'cable_lock_key{{device="{n}"}} {key(n)}' for n, (v, _, _) in settings.devices(s).items() if v['check'] != 'none')]
-    with open(NUMBERS + '.new', 'w') as f:
+    new = NUMBERS + '.new'
+    change.remove(new)      # the account of node_exporter can write in that folder: a link that it left there is removed, never followed
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), 'w') as f:
         f.write('\n'.join(t) + '\n')
-    os.replace(NUMBERS + '.new', NUMBERS)
+    os.replace(new, NUMBERS)
 
 
 # The emails
@@ -260,7 +263,7 @@ def test_mail():
 # The commands
 
 def check():
-    """What the timer runs every 5 minutes: an email after 3 failed checks, and one more when no answer turns into a sign of another device, or when another cable goes off."""
+    """What the timer runs every 4 minutes: an email after 4 failed checks, and one more when no answer turns into a sign of another device, or when another cable goes off."""
     if change.pending():
         print('A change is waiting for an answer: not checked this time')
         return
@@ -295,7 +298,7 @@ def check():
                 print(f'{n}: {NO_API_KEY}')
     for n, why in r.items():
         x = st.setdefault(n, {'bad': 0, 'signs': 0, 'told': 0})
-        if why is None:         # not connected: no alarm. The count stays: an impostor could unplug before the third check
+        if why is None:         # not connected: no alarm. The count stays: an impostor could unplug before the last check
             continue
         if not why:
             if x['bad']:
@@ -369,6 +372,12 @@ def learn(*names):
             bad = 1
             continue
         old = saved(n)
+        if d['check'] == 'unifi' and key not in [saved(m) for m, a in settings.with_unifi(all_).items() if a == d['address']]:
+            print(f"{n}: UniFi shows a certificate that isn't saved yet: {fingerprint('unifi', key)}")
+            if not change.yes('Trust it? It gets the API key of UniFi.'):
+                print(f'{n}: not saved')
+                bad = 1
+                continue
         change.write(os.path.join(change.KEYS, n), key + '\n')
         print(f"{n}: {'same key' if key == old else 'changed' if old else 'saved'}: " + ('UniFi ' if d['check'] == 'unifi' else '') + fingerprint(d['check'], key))
     return bad

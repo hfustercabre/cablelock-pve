@@ -1,6 +1,6 @@
 name: Release
 
-# A tag such as v1.0.0: the tests, then the package and its checksum in a release.
+# A tag such as v1.0.0: the tests, then the package and its checksum in a release. Apart, so that what the tests run can't touch the release.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -9,18 +9,28 @@ permissions:
   contents: read
 
 jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Everything, in containers of Debian 13
+        run: tests/run.sh
+
   release:
     name: Package
+    needs: tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
     permissions:
       contents: write     # to make the release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Tests
-        run: tests/run.sh
       - name: Package
         run: package/build.sh "${GITHUB_REF_NAME#v}" out
       - name: Release

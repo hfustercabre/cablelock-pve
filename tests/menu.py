@@ -46,6 +46,7 @@ import http.server, json, os, ssl
 class W(http.server.BaseHTTPRequestHandler):
     def log_message(s, *a): pass
     def do_GET(s):
+        open('/tmp/k/asked', 'a').write(str(s.headers.get('X-API-KEY')) + '\\n')
         t = json.dumps({{'data': [{{'id': 's'}}] if s.path.split('?')[0].endswith('/sites') else [{{'macAddress': '{X}', 'state': 'ONLINE'}}]}}).encode()
         s.send_response(200 if s.headers.get('X-API-KEY') == 'good' and not os.path.exists('/tmp/k/refuse') else 401); s.send_header('Content-Length', str(len(t))); s.end_headers(); s.wfile.write(t)
 h = http.server.ThreadingHTTPServer(('127.0.0.1', 8443), W)
@@ -572,22 +573,30 @@ def changes():
     t.press(ENTER)
     t.go('Change how it')
     t.press(ENTER)
-    for asks in (False, True):
+    for asks in (None, False, True):
         t.see('show that it is itself?', 20)
         t.go('UniFi says')
         t.press(ENTER)
         t.see('The address of UniFi')
         t.type('127.0.0.1:8443')
-        if asks:
+        if asks is None:
+            t.see('UniFi shows its certificate')
+            t.press(ESC)
+            t.see('show that it is itself?', 20)
+            ok('UniFi: a certificate that is not trusted gets no API key', not read('/tmp/k/asked'))
+        elif asks:
             t.see('An API key of UniFi')
-            t.type('good')
-            t.see('the certificate of UniFi')
+            t.press('good')
+            t.see('••••')
             ok('UniFi: a refused API key is asked for again, and never shown', 'good' not in t.text())
             t.press(ENTER)
         else:
+            t.see('UniFi shows its certificate')
+            t.press(ENTER)
             t.see('it answers 401', 20)
             t.press(ENTER)
-    t.see('unifi at 127.0.0.1:8443')
+    t.see('unifi at 127.0.0.1:8443', 20)
+    ok('UniFi: the API key goes to the certificate trusted before, without asking again', set(read('/tmp/k/asked').split()) == {'revoked', 'good'})
     t.press(ESC, LEFT)
     t.apply()
     t.see('A new UniFi API key')
@@ -611,9 +620,7 @@ def changes():
             t.type('127.0.0.1:8443')
             t.see('An API key of UniFi')
             t.type('good')
-            t.see('the certificate of UniFi')
-            t.press(ENTER)
-            t.see('1 change not applied')
+            t.see('1 change not applied', 20)
             open('/tmp/k/refuse', 'w').close()
             t.press(ESC)
         t.press(LEFT)
@@ -654,6 +661,33 @@ def changes():
     t.see('A new UniFi API key')
     t.press(ENTER)
     t.see('all cables on')
+    os.remove('/tmp/k/refuse')
+    os.remove('/etc/cable-lock/unifi-api-key')
+    t.press(LEFT)
+    t.go('rack')
+    t.press(ENTER)
+    t.go('sw ')
+    t.press(ENTER)
+    for how in ('UniFi says', 'No key'):
+        t.go('Change how it')
+        t.press(ENTER)
+        t.see('show that it is itself?', 20)
+        t.go(how)
+        t.press(ENTER)
+        if how == 'UniFi says':
+            t.see('The address of UniFi')
+            t.type('127.0.0.1:8443')
+            t.see('An API key of UniFi')
+            t.type('good')
+            t.see('1 change not applied', 20)
+    t.see('Change how it')
+    t.press(ESC, LEFT)
+    t.apply()
+    t.see('sw: check none')
+    ok('UniFi: an API key that no device needs in the end is not among the changes', 'API key' not in t.text())
+    t.press(ENTER)
+    t.see('all cables on')
+    ok('nor saved', not read('/etc/cable-lock/unifi-api-key'))
     web.kill()
 
     # Two windows

@@ -43,9 +43,10 @@ want $B; mv /usr/bin/systemd-run /usr/bin/gone; printf '#!/bin/sh\nexit 1\n' > /
 key(){ printf '[cable.one]\nport = "nic1"\n[cable.one.device.it]\nmac = "%s"\ncheck = "%s"\naddress = "%s"\n' "$A" "$1" "$2" > $SET; hint; }
 hint(){ cable-lock apply <<<y | grep -c 'still has the key'; }
 mkdir -p /etc/cable-lock/keys; key ssh 192.0.2.9:22 >/dev/null; echo old > /etc/cable-lock/keys/it
-key unifi 192.0.2.7:443 >/dev/null; sed -i s/$A/$B/ $SET
+echo k > /etc/cable-lock/unifi-api-key; key unifi 192.0.2.7:443 >/dev/null; s=$(cat /etc/cable-lock/unifi-api-key); sed -i s/$A/$B/ $SET
 is "another MAC with UniFi: its key is not the device's, so nothing is said" "$(hint)" 0
-key ssh 192.0.2.9:22 >/dev/null; sed -i s/$A/$B/ $SET; is "another MAC by hand, checked by its SSH key: it is said" "$(hint)" 1
+key ssh 192.0.2.9:22 >/dev/null; is "the API key of UniFi: kept while a device uses it, deleted when none does" "$s $(ls /etc/cable-lock/unifi-api-key 2>/dev/null)" "k "
+sed -i s/$A/$B/ $SET; is "another MAC by hand, checked by its SSH key: it is said" "$(hint)" 1
 key ssh 192.0.2.9:22 >/dev/null
 is "another kind of check by hand: says that the saved key is an old one, not for a new address alone" "$(key certificate 192.0.2.9:443) $(key certificate 192.0.2.8:443)" "1 0"
 want $B

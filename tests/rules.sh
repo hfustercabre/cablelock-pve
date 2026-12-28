@@ -49,6 +49,7 @@ s = network.seen(change.confirmed())['nic1']
 print(sorted(s['02:00:00:00:00:66']), sorted(s['02:00:00:00:00:30']))
 P
 )" "[0, 10, 20] [0, 10]"
+is "a second VLAN tag behind one that passes: dropped, on a device's VLAN and on an open one" "$(priority $PC '' 81000014) $(priority $PC 81000014 81000014) $(priority $PC 88a80014 81000014)  $(priority $X '' 8100005a) $(priority $X 81000014 8100005a)" "0 1 1  0 1"
 # a bridge for each VLAN, as in vmbr10 with nic3.10
 ip link add vmbr10 type bridge; ip link set vmbr10 up; ip addr del 10.110.3.1/24 dev nic3.10; ip link set nic3.10 master vmbr10; ip addr add 10.110.3.1/24 dev vmbr10
 load <<E

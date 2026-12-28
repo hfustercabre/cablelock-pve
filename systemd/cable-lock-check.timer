@@ -1,9 +1,11 @@
 [Unit]
-Description=Check the locked cables and the keys of their devices every 5 minutes
+Description=Check the locked cables and the keys of their devices every 4 minutes
 
 [Timer]
 OnBootSec=10min
-OnUnitActiveSec=5min
+# A bridge forgets a silent device after 5 minutes: checked later than that, one that spoke in between would not be noticed
+OnUnitActiveSec=4min
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target

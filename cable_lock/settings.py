@@ -196,6 +196,11 @@ def devices(s):
     return {d: (v, c, x['port']) for c, x in s['cable'].items() for d, v in x['device'].items()}
 
 
+def with_unifi(all_):
+    """those of devices() that are checked through UniFi: {name: UniFi's address}"""
+    return {n: d['address'] for n, (d, _, _) in all_.items() if d['check'] == 'unifi'}
+
+
 def passes(s):
     """Who passes where, and nothing else: {port: {vlan: None for anyone, or the set of MACs}}. Equal means the same rules."""
     r = {}
