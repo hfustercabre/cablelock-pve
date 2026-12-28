@@ -46,13 +46,13 @@ Installing locks nothing. Run `cable-lock`, and it asks which ports to lock, whi
 
 New rules undo themselves after 2 minutes unless you say that everything still works. That holds too if the window closes, the connection drops or the machine restarts. The countdown can't notice what you don't: a device that was off is still blocked after your yes.
 
-An update of cable-lock keeps your settings and doesn't count down: the new version's rules load at once.
+An update of cable-lock keeps your settings and doesn't count down: the new version's rules load at once, unless a change is waiting for your answer. Then it says what to run after it.
 
 ## What it does
 
 - **On a locked cable** a device passes on its own VLANs, and anyone on the VLANs that you open, such as a guest network. Everything else is dropped as it comes in. Ports that you don't lock stay as they are.
 - **Every 4 minutes** it asks each device for its SSH key or its certificate and compares it with the saved one. A UniFi device shows neither, so UniFi is asked whether it is online.
-- **An email** goes to `root`, through the notifications of Proxmox, after 4 failed checks. Nothing is blocked because of a key.
+- **An email** goes to `root`, through the notifications of Proxmox, after 4 failed checks, and again each day while it keeps failing. Nothing is blocked because of a key.
 - **Grafana:** if `node_exporter` is installed, the results are written for it. The dashboard is `/usr/share/doc/cable-lock/grafana.json`; its panel Rules also needs the systemd collector of `node_exporter`.
 
 ## What it doesn't do
@@ -66,6 +66,7 @@ An update of cable-lock keeps your settings and doesn't count down: the new vers
 - A device needs a fixed address for its key check. If the address changes, you get an email.
 - A device that renews its certificate by itself gives an email at each renewal: use its SSH key instead, or "MAC only".
 - Bonds and Open vSwitch are not supported.
+- If the network card of a locked cable has virtual functions (SR-IOV), what they receive goes around the rules: don't give one to a VM.
 - It never changes the network of Proxmox, its firewall, or your switches.
 
 ## Commands

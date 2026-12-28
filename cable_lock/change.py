@@ -10,6 +10,8 @@ import fcntl
 import json
 import os
 import subprocess
+import sys
+import termios
 import time
 
 from . import network, rules, settings
@@ -38,6 +40,8 @@ class Changed(Refused):
 
 def yes(question):
     """Only y and Enter is a yes. None if there is no answer in time, or nobody to give it."""
+    with contextlib.suppress(OSError, ValueError, termios.error):       # not a terminal
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)        # what was typed before the question is no answer to it
     try:
         return input(question + ' [y/N] ').strip().lower() in ('y', 'yes')
     except EOFError:
@@ -136,8 +140,8 @@ def confirmed_since(before):
     return text != before[0] or (before[1] and not off)
 
 
-def left(p):
-    return max(0, round(p['until'] - time.monotonic()))
+def left(until):
+    return max(0, round(until - time.monotonic()))
 
 
 def how_long(s=SECONDS):
@@ -187,7 +191,7 @@ def _save(p):
 
 
 def _apply(p, waits):
-    """Under alone(). waits: the new rules load now, but they last only with a yes."""
+    """Under alone(). waits: the new rules load now, but they last only with a yes. Gives when they are undone without it, or None if they don't wait."""
     if pending():
         raise Refused('A change is waiting for your answer. Open cable-lock to give it.')
     s = settings.parse(p['text'])
@@ -197,7 +201,7 @@ def _apply(p, waits):
             _load()     # a cable's new name is in the rules too
         except (OSError, subprocess.SubprocessError) as x:
             raise NotLoaded(f'the settings were saved, but their rules did not load: {x}') from None
-        return False
+        return None
     _forget()
     p['until'] = time.monotonic() + SECONDS
     try:
@@ -206,18 +210,19 @@ def _apply(p, waits):
                       PROGRAM, 'undo', str(p['until']))
         if r.returncode:
             raise OSError('The countdown did not start, so nothing was changed: ' + r.stderr.strip()[:300])
-        write(PENDING, json.dumps(p))
+        write(PENDING, json.dumps(p | {'loading': True}))
         if s['cable']:
             rules.load(s)
         else:
             rules.unload()
+        write(PENDING, json.dumps(p))
     except BaseException as x:
         r = _earlier()
         _forget()
         if isinstance(x, OSError) and "can't be loaded" in r:
             raise OSError(f'{x}. Also, {r}') from None
         raise
-    return True
+    return p['until']
 
 
 def _earlier():
@@ -231,7 +236,7 @@ def _earlier():
 
 
 def apply(text, write_file=True, keys=None, api_key='', base=None):
-    """Puts new settings in use. True if they wait for a yes. False if they are already saved: no rule changes, or cable-lock is off.
+    """Puts new settings in use. If they wait for a yes, gives when they are undone without it: that says which change the yes is for. None if they are already saved: no rule changes, or cable-lock is off.
     keys: {device: its key}, saved together with them. base: what in_use() gave when these changes were begun; refused if it's another now."""
     s = settings.parse(text)
     ports = network.ports()
@@ -249,21 +254,31 @@ def apply(text, write_file=True, keys=None, api_key='', base=None):
         return _apply({'text': text, 'write': write_file, 'keys': keys or {}, 'api_key': api_key, 'on': False}, waits)
 
 
-def confirm():
-    """The user's yes. False if it came too late."""
+def _waits(until):
+    """the change that is undone at that time, if it still waits: another window may have put another one in its place"""
+    p = pending()
+    return p if p and p['until'] == until else None
+
+
+def confirm(until):
+    """The user's yes to the change that is undone at that time. False if it came too late. Refused if its rules never loaded: then it is undone."""
     with alone():
-        p = pending()
+        p = _waits(until)
         if not p:
             return False
+        if p.get('loading'):        # the window that applied it ended before its rules were in use: nobody tried them, so the yes is not for them
+            r = _earlier()
+            _forget()
+            raise Refused(f'The new rules never loaded, so the change is undone: {r}.')
         _save(p)
         _forget()
         return True
 
 
-def undo():
-    """The user's no: the earlier rules come back at once. Returns what to tell the user, or '' if nothing waited any more."""
+def undo(until):
+    """The user's no to that change: the earlier rules come back at once. Returns what to tell the user, or '' if it didn't wait any more."""
     with alone():
-        if not pending():
+        if not _waits(until):
             return ''
         r = _earlier()
         _forget()
@@ -275,8 +290,7 @@ def wait(until):
     while time.monotonic() < until:
         time.sleep(min(1, max(.01, until - time.monotonic())))
     with alone():
-        p = pending()
-        if p and p['until'] == until:      # not answered, nor a newer change with its own countdown
+        if _waits(until):       # not answered, nor a newer change with its own countdown
             print('No answer: ' + _earlier())
             remove(PENDING)
 
@@ -294,6 +308,8 @@ def refresh():
     with alone():
         if not pending():
             _load()
+        else:
+            print("A change is waiting for its answer, so the rules of this version aren't in use yet. After answering: systemctl reload cable-lock")
 
 
 def off():

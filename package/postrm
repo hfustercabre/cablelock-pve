@@ -1,6 +1,8 @@
 #!/bin/sh
 set -e
 case "$1" in remove|purge) ;; *) exit 0 ;; esac
-rm -rf /run/cable-lock /var/lib/prometheus/node-exporter/cable-lock.prom
+rm -rf /run/cable-lock /run/cable-lock-known-*
+# That folder belongs to the account of node_exporter: nothing is deleted where a link in its place points
+(cd /var/lib/prometheus && at=$(pwd -P) && cd -P node-exporter && [ "$(pwd -P)" = "$at/node-exporter" ] && rm -f cable-lock.prom) 2>/dev/null || true
 [ "$1" = remove ] || rm -rf /etc/cable-lock /var/lib/cable-lock
 [ ! -d /run/systemd/system ] || systemctl daemon-reload

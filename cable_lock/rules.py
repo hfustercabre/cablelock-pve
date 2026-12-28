@@ -9,12 +9,22 @@ TABLE = 'cable-lock'
 CHAIN = 'cable-'    # before the cable's name: a name alone could be a word of nft's own language
 
 
-def run(*command, stdin=None, timeout=30):
-    return subprocess.run(command, input=stdin, capture_output=True, text=True, errors='replace', timeout=timeout)
+def run(*command, stdin='', timeout=30, **how):
+    """Without a stdin it gets an empty one, never the terminal: what is typed there is not for it."""
+    return subprocess.run(command, input=stdin, capture_output=True, text=True, errors='replace', timeout=timeout, **how)
 
 
 def there(port):
     return os.path.exists('/sys/class/net/' + port)
+
+
+def linked(port):
+    """Is something connected to it, and on?"""
+    try:
+        with open(f'/sys/class/net/{port}/carrier') as f:
+            return f.read().strip() == '1'
+    except OSError:     # no such port, or it's down
+        return False
 
 
 def text(s, only=None):
@@ -25,6 +35,12 @@ def text(s, only=None):
     for c, x in s['cable'].items():
         if only is not None and x['port'] not in only:
             continue
+        macs, passes = sorted(d['mac'] for d in x['device'].values()), 'accept'
+        if macs:    # noted in a rule of its own: whatever happens there, the frame passes
+            passes = f'goto pass-{c}'
+            out += ['  # which of its devices sent something in the last 5 minutes, for the key check',
+                    f'  set passed-{c} {{', '    type ether_addr; size 65535; flags dynamic,timeout; timeout 5m;', '  }',
+                    f'  chain pass-{c} {{', f'    ether saddr {{ {", ".join(macs)} }} update @passed-{c} {{ ether saddr }}', '    accept', '  }']
         out += ['  # who was dropped in the last hour, for the menu',
                 f'  set untagged-{c} {{', '    type ether_addr; size 256; flags dynamic,timeout; timeout 1h;', '  }',
                 f'  set tagged-{c} {{', '    typeof ether saddr . vlan id; size 256; flags dynamic,timeout; timeout 1h;', '  }',
@@ -33,10 +49,10 @@ def text(s, only=None):
         for v, macs in sorted(who[x['port']].items()):
             allowed = '' if macs is None else 'ether saddr { ' + ', '.join(sorted(macs)) + ' } '
             if v == 0:      # untagged has two forms: no tag, or one with only a priority in it. A second tag behind that one would be the real VLAN
-                out.append(f'    ether type != {{ 8021q, 8021ad }} {allowed}accept')
-                out.append(f'    vlan id 0 vlan type != {{ 8021q, 8021ad }} {allowed}accept')
+                out.append(f'    ether type != {{ 8021q, 8021ad }} {allowed}{passes}')
+                out.append(f'    vlan id 0 vlan type != {{ 8021q, 8021ad }} {allowed}{passes}')
             else:
-                out.append(f'    vlan id {v} vlan type != {{ 8021q, 8021ad }} {allowed}accept')
+                out.append(f'    vlan id {v} vlan type != {{ 8021q, 8021ad }} {allowed}{passes}')
         out += [f'    ether type != 8021q update @untagged-{c} {{ ether saddr }}',
                 f'    ether type 8021q update @tagged-{c} {{ ether saddr . vlan id }}',
                 '    counter drop', '  }']
@@ -93,15 +109,21 @@ def unhooked(s):
     return [c for c, x in s['cable'].items() if there(x['port']) and (CHAIN + c, x['port']) not in on]
 
 
+def _noted(s, *kinds):
+    """[(kind, port, value)] of these kinds of sets"""
+    port = {c: x['port'] for c, x in s['cable'].items()}
+    names = [(q['name'].partition('-'), q) for q in read()['set']]
+    return [(kind, port[c], e['elem']['val'] if 'elem' in e else e) for (kind, _, c), q in names if kind in kinds and c in port for e in q.get('elem', [])]
+
+
 def strangers(s):
     """{port: {(MAC, VLAN)}} dropped in the last hour"""
     r = {}
-    port = {c: x['port'] for c, x in s['cable'].items()}
-    for q in read()['set']:
-        kind, _, c = q['name'].partition('-')
-        if c not in port:
-            continue
-        for e in q.get('elem', []):
-            v = e['elem']['val'] if 'elem' in e else e
-            r.setdefault(port[c], set()).add((v, 0) if kind == 'untagged' else tuple(v['concat']))
+    for kind, port, v in _noted(s, 'untagged', 'tagged'):
+        r.setdefault(port, set()).add((v, 0) if kind == 'untagged' else tuple(v['concat']))
     return r
+
+
+def passed(s):
+    """{(MAC, port)}: the devices of the locked cables that sent something in the last 5 minutes"""
+    return {(mac, port) for _, port, mac in _noted(s, 'passed')}

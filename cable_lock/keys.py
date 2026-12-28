@@ -3,6 +3,7 @@
 A MAC can be copied, a key can't. When a device's MAC is on its cable but its key isn't, an email is sent. Nothing is blocked.
 """
 import concurrent.futures
+import contextlib
 import hashlib
 import http.client
 import json
@@ -12,6 +13,7 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import threading
 import time
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
@@ -22,14 +24,19 @@ KEY = re.compile(r'[!-~]+ (ssh-ed25519|ecdsa-sha2-nistp[0-9]+|ssh-rsa) [A-Za-z0-
 STATE = os.path.join(change.RUN, 'keys.json')       # in memory: a full disk doesn't stop the emails
 NUMBERS = os.environ.get('CABLE_LOCK_NUMBERS', '/var/lib/prometheus/node-exporter/cable-lock.prom')   # Prometheus reads this folder through node_exporter
 TRIES = 4   # failed checks since it was last right. A device that is switched off can count twice, as a bridge remembers it for 5 minutes, and then it takes time to start
+REMIND = 24 * 3600      # seconds until the same email again: one can get lost, or end up in the spam
 WAIT = int(os.environ.get('CABLE_LOCK_WAIT', '6'))      # seconds for an answer
+LONGEST, LONGEST_UNIFI = 30, 20         # seconds for all of it: the other side could give its answer little by little, and systemd ends the whole check after 120
+MOST, MOST_UNIFI = 10000, 4000000       # characters that are kept of what the other side sends
+NOBODY = {'user': 'nobody', 'group': 'nogroup', 'extra_groups': []}     # what talks to a device: a flaw in ssh would give it no more rights than these
 RULES, SELF = settings.RESERVED     # the rules and this check, among the devices: they can fail too
 FAIL = (OSError, ValueError, LookupError, TypeError, http.client.HTTPException, subprocess.SubprocessError)
-NO_API_KEY = 'not checked: no UniFi API key'
+NO_API_KEY = 'no UniFi API key'
 
 
 def short(x):
-    return str(x)[:80] or type(x).__name__
+    """An error in a few words. Some have a text of the other side in them: nothing that could move the cursor"""
+    return re.sub(r'[^ -~]', '?', str(x))[:80] or type(x).__name__
 
 
 def saved(name):
@@ -69,7 +76,7 @@ def show(how, address):
         return key
     host, port = address.split(':')
     for kind in ('ed25519', 'ecdsa', 'rsa'):
-        r = rules.run('ssh-keyscan', '-T', str(WAIT), '-t', kind, '-p', port, host)
+        r = rules.run('ssh-keyscan', '-T', str(WAIT), '-t', kind, '-p', port, host, **NOBODY)
         for l in r.stdout.split('\n'):
             if KEY.fullmatch(l):    # newer versions add a comment, with a text that the device chooses
                 return l
@@ -84,21 +91,40 @@ def fingerprint(how, key):
     return 'sha256 ' + key
 
 
+def cut(*command):
+    """(exit code, its errors) of something that talks to a device, which decides how much it says and for how long: only the start is kept, and only for some time"""
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors='replace', **NOBODY) as p:
+        late = threading.Timer(LONGEST, p.kill)
+        late.start()
+        try:
+            said = p.stderr.read(MOST)
+            if len(said) == MOST:
+                p.kill()
+            p.wait()
+        finally:
+            late.cancel()
+            p.kill()
+    if p.returncode < 0 and len(said) < MOST:
+        raise OSError('it takes too long')
+    return p.returncode, said
+
+
 def by_ssh(address, key):
     """ssh checks the key before anything else. 'Permission denied' comes after it: nobody signs in."""
     host, port = address.split(':')
     who = 'key-check@' + host
-    os.makedirs(change.RUN, mode=0o700, exist_ok=True)
-    with tempfile.NamedTemporaryFile('w', dir=change.RUN, prefix='known-') as f:
+    # Beside change.RUN, which only root can enter. ssh reads this file as nobody, and only root can change it
+    with tempfile.NamedTemporaryFile('w', dir=os.path.dirname(change.RUN), prefix='cable-lock-known-') as f:
         f.write(key + '\n')
         f.flush()
-        r = rules.run('ssh', '-F', '/dev/null', '-T', '-p', port, '-o', 'BatchMode=yes', '-o', 'PreferredAuthentications=none', '-o', 'StrictHostKeyChecking=yes',
-                      '-o', 'UpdateHostKeys=no', '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UserKnownHostsFile=' + f.name,
-                      '-o', 'HostKeyAlias=' + key.split()[0],       # the address it was saved with: it may have another one now
-                      '-o', f'ConnectTimeout={WAIT}', '-o', 'LogLevel=ERROR', who, 'exit')
-    if r.returncode == 0 or re.fullmatch(re.escape(who) + r': Permission denied \([a-z,-]*\)\.\s*', r.stderr):
+        os.fchmod(f.fileno(), 0o644)
+        code, said = cut('ssh', '-F', '/dev/null', '-n', '-T', '-p', port, '-o', 'BatchMode=yes', '-o', 'PreferredAuthentications=none', '-o', 'StrictHostKeyChecking=yes',
+                         '-o', 'UpdateHostKeys=no', '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UserKnownHostsFile=' + f.name,
+                         '-o', 'HostKeyAlias=' + key.split()[0],       # the address it was saved with: it may have another one now
+                         '-o', f'ConnectTimeout={WAIT}', '-o', 'LogLevel=ERROR', who, 'exit')
+    if code == 0 or re.fullmatch(re.escape(who) + r': Permission denied \([a-z,-]*\)\.\s*', said):
         return ''       # this line and nothing else: an impostor can send a text with a line like it
-    return 'wrong key' if re.search('^Host key verification failed', r.stderr, re.M) else 'no key'   # also when it shows the right key without having it: ssh says nothing then
+    return 'wrong key' if re.search('^Host key verification failed', said, re.M) else 'no key'   # also when it shows the right key without having it: ssh says nothing then
 
 
 def by_certificate(address, key):
@@ -109,18 +135,29 @@ def by_certificate(address, key):
 
 def by_unifi(address, key, mac, api):
     """Each adopted device has a secret of its own with UniFi. The API key is sent only to the UniFi whose certificate was saved."""
+    end = time.monotonic() + LONGEST_UNIFI
+
+    def close(s):
+        with contextlib.suppress(OSError):
+            s.shutdown(socket.SHUT_RDWR)
+
     def get(path):
         c, now = connect(address)       # a new one each time: http.client would connect again by itself, without looking at the certificate
+        late = threading.Timer(max(0, end - time.monotonic()), close, [c.sock])
+        late.start()
         try:
             if now != key:
                 raise OSError('its certificate is another one')
             c.request('GET', '/proxy/network/integration/v1' + path, headers={'X-API-KEY': api})
             r = c.getresponse()
-            t = r.read()
+            t = r.read(MOST_UNIFI + 1)
             if r.status != 200:
                 raise OSError(f'it answers {r.status}')
+            if len(t) > MOST_UNIFI:
+                raise OSError('its answer is too long')
             return json.loads(t)['data']
         finally:
+            late.cancel()
             c.close()
     try:
         for s in get('/sites?limit=200'):
@@ -128,8 +165,8 @@ def by_unifi(address, key, mac, api):
                 if d['macAddress'].lower() == mac:
                     return '' if d['state'] == 'ONLINE' else 'not online in UniFi'
         return 'not in UniFi'
-    except FAIL as x:
-        return f"UniFi can't be asked ({short(x)})"
+    except Exception as x:      # any: its answer can have any form, and one that nobody catches would end the check of every device
+        return f"UniFi can't be asked ({'it takes too long' if time.monotonic() >= end else short(x)})"
 
 
 def ask(device, key, api=''):
@@ -138,19 +175,21 @@ def ask(device, key, api=''):
         if device['check'] == 'unifi':
             return by_unifi(device['address'], key, device['mac'], api)
         return {'ssh': by_ssh, 'certificate': by_certificate}[device['check']](device['address'], key)
-    except FAIL as x:
+    except Exception as x:      # one device can't stop the check of the others
         return f'no answer ({short(x)})'
 
 
 # Looking at everything
 
 def look(s):
-    """{device: None if it isn't connected, '' if its key is right, or what is wrong}, and SELF.
-    Left out: the devices without a check, and those of UniFi when there is no API key."""
+    """{device: None if it isn't connected, '' if its key is right, or what is wrong}, and SELF. Left out: the devices without a check."""
     try:
         on = {(mac, port) for port, who in network.heard().items() for mac in who}
     except FAIL as x:
         return {SELF: f"can't read the network ({short(x)})"}
+    # What passed too: a bridge can forget it sooner, and without a bridge only its ARP is heard, which can say another MAC
+    with contextlib.suppress(*FAIL):        # locked() says it
+        on |= {(mac, port) for mac, port in rules.passed(s) if rules.linked(port)}      # unplugged: a bridge forgets it at once too
     all_ = settings.devices(s)
     api, r, asked = api_key(), {SELF: ''}, {}
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
@@ -161,7 +200,7 @@ def look(s):
                 through = [m for m, (e, _, p) in all_.items() if e.get('behind') == n and (e['mac'], p) in on]
                 r[n] = f'not there, but {through[0]} is' if through else None
             elif d['check'] == 'unifi' and not api:
-                continue
+                r[n] = NO_API_KEY
             elif not saved(n):
                 r[n] = 'no saved key'
             else:
@@ -187,9 +226,6 @@ def level(why):
 
 def numbers(s, r, d):
     """The results for Prometheus. Names only, no MAC and no key: anyone who reaches node_exporter can read them."""
-    if not os.path.isdir(os.path.dirname(NUMBERS)):
-        return
-
     def key(n):
         return 2 if n not in r else 3 if r[n] is None else 1 if not r[n] else 2 if level(r[n]) == 1 else 0
     t = ['# HELP cable_lock_rules Are the rules of this cable on?', '# TYPE cable_lock_rules gauge',
@@ -198,11 +234,29 @@ def numbers(s, r, d):
          *(f'cable_lock_dropped_frames_total{{cable="{c}"}} {n}' for c, n in d.items() if n is not None),
          '# HELP cable_lock_key The key of this device: 0 wrong, 1 right, 2 not confirmed, 3 not connected', '# TYPE cable_lock_key gauge',
          *(f'cable_lock_key{{device="{n}"}} {key(n)}' for n, (v, _, _) in settings.devices(s).items() if v['check'] != 'none')]
-    new = NUMBERS + '.new'
-    change.remove(new)      # the account of node_exporter can write in that folder: a link that it left there is removed, never followed
-    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), 'w') as f:
-        f.write('\n'.join(t) + '\n')
-    os.replace(new, NUMBERS)
+    # The folder belongs to the account of node_exporter, which can put a link in it, or in its place, at any moment:
+    # it is opened once, everything is done inside that one, and no link is followed
+    folder, name = os.path.split(NUMBERS)
+    try:
+        at = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return      # no node_exporter
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(name + '.new', dir_fd=at)
+        with open(os.open(name + '.new', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=at), 'w') as f:
+            f.write('\n'.join(t) + '\n')
+        os.replace(name + '.new', name, src_dir_fd=at, dst_dir_fd=at)
+    finally:
+        os.close(at)
+
+
+def write_numbers(s, r, d):
+    """the same, but without them the check goes on"""
+    try:
+        numbers(s, r, d)
+    except OSError as x:
+        print(f'the numbers for Grafana were not written: {x}')
 
 
 # The emails
@@ -222,6 +276,8 @@ def letter(s, n, why):
     learn = f'cable-lock learn {n}'
     if why.startswith('UniFi'):
         return f"{n} can't be checked: {brief}", f'{why}.\nIf you reinstalled UniFi, on {host}: {learn}\n'
+    if why == NO_API_KEY:
+        return f"{n} can't be checked: {brief}", f'The API key of UniFi was never saved, or the file is gone. On {host}, run cable-lock, go to {n} and choose Change how it is checked.\n'
     if why.startswith('no saved'):
         return f"{n} can't be checked: {brief}", f'Its key was never saved, or the file is gone. On {host}: {learn}\n'
     if why.startswith('not there'):
@@ -263,7 +319,7 @@ def test_mail():
 # The commands
 
 def check():
-    """What the timer runs every 4 minutes: an email after 4 failed checks, and one more when no answer turns into a sign of another device, or when another cable goes off."""
+    """What the timer runs every 4 minutes: an email after 4 failed checks, and one more when no answer turns into a sign of another device, or when another cable goes off. Again each day while it lasts."""
     if change.pending():
         print('A change is waiting for an answer: not checked this time')
         return
@@ -275,7 +331,7 @@ def check():
         s = change.confirmed()
         if change.is_off() or not s['cable']:
             change.remove(STATE)
-            numbers(s, {}, dict.fromkeys(s['cable']))
+            write_numbers(s, {}, dict.fromkeys(s['cable']))
             print('Off: nothing is checked' if change.is_off() else 'Not set up yet')
             return
         try:
@@ -293,9 +349,6 @@ def check():
     if not r[SELF]:
         for n in [n for n in st if n not in r]:
             del st[n]
-        for n, (v, _, _) in settings.devices(s).items():
-            if v['check'] == 'unifi' and n not in r:
-                print(f'{n}: {NO_API_KEY}')
     for n, why in r.items():
         x = st.setdefault(n, {'bad': 0, 'signs': 0, 'told': 0})
         if why is None:         # not connected: no alarm. The count stays: an impostor could unplug before the last check
@@ -305,23 +358,32 @@ def check():
                 print(n + ': right again')
             del st[n]
             continue
-        x['more'] = x.get('more', 0) + 1 if n == RULES and x['told'] == 2 and set(off) - set(x['off']) else 0   # checks with a cable off that the email didn't name
         v = level(why)
+        if n == RULES and v == 2 and x['told']:     # one that came back since the email can go off again: that is told too
+            x['off'] = [c for c in x['off'] if c in off]
+        x['more'] = x.get('more', 0) + 1 if n == RULES and x['told'] == 2 and set(off) - set(x['off']) else 0   # checks with a cable off that the email didn't name
         x['bad'] += 1
         x['signs'] += v - 1
         print(f"{n}: {why}, {x['bad']} since it was right")
-        if (x['bad'] if v == 1 else x['signs']) >= TRIES and v > x['told'] or x['more'] >= TRIES:   # the signs have a count of their own: a switch that comes back after UniFi was down isn't one yet
+        # The signs have a count of their own: a switch that comes back after UniFi was down isn't one yet. A wrong key is one at once: whoever has it could wait, giving no answer first
+        new = (x['bad'] if v == 1 or why == 'wrong key' else x['signs']) >= TRIES and v > x['told'] or x['more'] >= TRIES
+        if v == x['told'] and not x['more']:
+            x['why'] = why
+        now = time.monotonic()      # like STATE, it starts again with the machine
+        # Failed checks since a reminder is due: a device that was off for days can take time to start. The version before this one saved no time
+        x['late'] = x.get('late', 0) + 1 if x['told'] and now - x.setdefault('at', now) >= REMIND else 0
+        # A sign or a cable that wasn't told yet is no reminder: it has to count to 4 first
+        if new or x['late'] >= TRIES and v <= x['told'] and not x['more']:
             try:
-                mail(*letter(s, n, why))
-                x.update(told=v, off=off)
+                worst = x.get('why', why) if v < x['told'] else why
+                subject, text = letter(s, n, worst)
+                mail(subject if new else 'Reminder: ' + subject, text + f'\nThe last check says: {why}.\n' * (worst != why))
+                x.update(told=max(v, x['told']), why=worst, at=now, late=0, off=off if v == 2 else x.get('off', []))     # unreadable rules don't say which cables are off
                 print(n + ': email sent')
             except (OSError, subprocess.SubprocessError) as e:
                 print(f'{n}: email not sent, trying again at the next check: {e}')
     change.write(STATE, json.dumps(st))
-    try:
-        numbers(s, r, d)
-    except OSError as x:
-        print(f'the numbers for Grafana were not written: {x}')
+    write_numbers(s, r, d)
 
 
 def say(why):
@@ -331,7 +393,7 @@ def say(why):
 def status():
     p = change.pending()
     if p:
-        print(f'A change is waiting for your answer: undoing in {change.left(p)} seconds. Open cable-lock to give it.')
+        print(f'A change is waiting for your answer: undoing in {change.left(p['until'])} seconds. Open cable-lock to give it.')
     try:
         s = change.confirmed()
     except settings.Wrong as x:
@@ -353,7 +415,7 @@ def status():
         n = d.get(c)
         print(f"{c:<24} {x['port']:<15} " + ('?' if c not in d else ('off' if rules.there(x['port']) else 'off: the port is missing') if n is None else f'on, {n} dropped'))
         for m, v in x['device'].items():
-            print(f"  {m:<22} {v['mac']:<15} " + ('only its MAC is checked' if v['check'] == 'none' else say(r[m]) if m in r else 'not checked' if r[SELF] else NO_API_KEY))
+            print(f"  {m:<22} {v['mac']:<15} " + ('only its MAC is checked' if v['check'] == 'none' else say(r[m]) if m in r else 'not checked'))
 
 
 def learn(*names):
@@ -380,4 +442,6 @@ def learn(*names):
                 continue
         change.write(os.path.join(change.KEYS, n), key + '\n')
         print(f"{n}: {'same key' if key == old else 'changed' if old else 'saved'}: " + ('UniFi ' if d['check'] == 'unifi' else '') + fingerprint(d['check'], key))
+        if d['check'] == 'unifi' and not api_key():
+            print(f"{n}: there is {NO_API_KEY}, so it isn't checked yet. In cable-lock, go to {n} and choose Change how it is checked")
     return bad

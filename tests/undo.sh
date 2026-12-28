@@ -50,6 +50,13 @@ sed -i s/$A/$B/ $SET; is "another MAC by hand, checked by its SSH key: it is sai
 key ssh 192.0.2.9:22 >/dev/null
 is "another kind of check by hand: says that the saved key is an old one, not for a new address alone" "$(key certificate 192.0.2.9:443) $(key certificate 192.0.2.8:443)" "1 0"
 want $B
+# a window that ends between its note and its rules, then a yes in another one
+py(){ python3 -c "import sys; sys.path.insert(0, '/usr/lib/cable-lock'); from cable_lock import change; $1"; }
+want $A; ask y; want $B
+mkdir -p /tmp/dies; printf '#!/bin/sh\nkill -9 $PPID\n' > /tmp/dies/nft; chmod +x /tmp/dies/nft
+PATH=/tmp/dies:$PATH CABLE_LOCK_SECONDS=60 cable-lock apply </dev/null >/dev/null 2>&1; is "(the rules of the change are not loaded)" "$(state)" "yes no"
+py "t = change.pending()['until'] + 1; change.confirm(t); change.undo(t)"; is "a yes and a no to another change: this one still waits" "$(cable-lock status | grep -c waiting)" 1
+py "change.confirm(change.pending()['until'])" 2>/dev/null; is "a yes to rules that never loaded, so that nobody tried: the earlier ones stay, and are what is saved" "$(state) $(grep -c $A /var/lib/cable-lock/confirmed.toml) $(cable-lock status | grep -c waiting)" "yes no 1 0"
 is "nothing is left waiting" "$(cable-lock status | grep -c waiting)" 0
 CABLE_LOCK_SECONDS=2 ask kill; cp /var/lib/cable-lock/confirmed.toml /tmp/c; printf 'broken\377' > /var/lib/cable-lock/confirmed.toml; sleep 3
 is "the earlier settings can't be read at the undo: open, not locked by rules nobody confirmed" "$(state)" "yes yes"

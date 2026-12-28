@@ -15,36 +15,43 @@ import sys
 from . import change, keys, rules, settings
 
 
-def countdown():
-    """After new rules loaded: the question. They are undone with or without this program."""
+def countdown(until):
+    """After new rules loaded: the question. They are undone at that time, with or without this program."""
     class Late(Exception):
         pass
 
     def late(*_):
         raise Late
 
-    p, before = change.pending(), change.in_use()
+    before, p = change.in_use(), change.pending()
+    text = p['text'] if p and p['until'] == until else None
     signal.signal(signal.SIGALRM, late)
-    signal.alarm(change.left(p) + 1 if p else 1)
+    signal.alarm(change.left(until) + 1)
     try:
-        a = change.yes(f'The new rules are in use. Does everything still work? Undoing in {change.left(p) if p else 0} seconds.')
+        a = change.yes(f'The new rules are in use. Does everything still work? Undoing in {change.left(until)} seconds.')
     except Late:
         a = None
         print()
     finally:
         signal.alarm(0)
     if a:
-        if change.confirm():
+        if change.confirm(until):
             print('Saved.')
             return 0
     elif a is not None:
-        r = change.undo()
+        r = change.undo(until)
         if r:
             print(f'Undone: {r}.')
             return 1
     if change.confirmed_since(before):
+        if text not in (None, change.in_use()[0]):
+            print('Other settings are in use now, confirmed in another window.')
+            return 1
         print('It was confirmed in another window.')
         return 0
+    if (change.pending() or {}).get('until', until) != until:
+        print('That change was undone in another window, and another one waits there for its answer.')
+        return 1
     print('No answer: the change is undone by itself.' if a is None else f'Too late: {change.after_undo()}.')
     return 1
 
@@ -61,7 +68,10 @@ def apply():
             print(f"{x['port']} isn't there now: the rest works, and that cable is locked at most 4 minutes after it appears")
     if change.damaged() and not change.is_off():
         print('The saved copy of the settings is damaged: without your yes, nothing stays locked.')
-    r = countdown() if change.apply(text, write_file=False) else print('Saved.' + (' cable-lock is off: cable-lock on' if change.is_off() else '')) or 0
+    until = change.apply(text, write_file=False)
+    if until is None:
+        print('Saved.' + (' cable-lock is off: cable-lock on' if change.is_off() else ''))
+    r = 0 if until is None else countdown(until)
     if not r:
         for n, (d, _, _) in settings.devices(new).items():
             if d['check'] != 'none' and not keys.saved(n):
@@ -97,7 +107,7 @@ def main(args):
         return 0 if name in ('-h', '--help', 'help') else 2
     else:
         # The last five, and undo, are for systemd and the package
-        do = {'': menu, 'status': keys.status, 'apply': apply, 'off': off, 'on': lambda: countdown() if change.on() else 0, 'check': keys.check,
+        do = {'': menu, 'status': keys.status, 'apply': apply, 'off': off, 'on': lambda: countdown(change.on()), 'check': keys.check,
               'load': change.load, 'refresh': change.refresh, 'stop': change.stop, 'retire': change.off}[name]
     if os.geteuid():
         print('cable-lock needs root', file=sys.stderr)

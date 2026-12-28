@@ -1,6 +1,7 @@
 """The menu and the guided setup, with real keys in a pretend terminal of 80 by 24.
 Use: menu.py setup|change|windows|limits   the setup and replacing a device, every other change, two windows and what fails, or long lists and going back. With --show, prints the screens."""
 import fcntl
+import json
 import os
 import pty
 import select
@@ -573,11 +574,17 @@ def changes():
     t.press(ENTER)
     t.go('Change how it')
     t.press(ENTER)
-    for asks in (None, False, True):
+    for asks in ('twice', None, False, True):
         t.see('show that it is itself?', 20)
         t.go('UniFi says')
         t.press(ENTER)
         t.see('The address of UniFi')
+        if asks == 'twice':         # the second Enter is there before the certificate
+            os.write(t.fd, b'\x15127.0.0.1:8443\r\r')
+            t.read(2)
+            ok('UniFi: an Enter typed before its certificate is shown does not trust it', 'UniFi shows its certificate' in t.text() and not read('/tmp/k/asked'))
+            t.press(ESC)
+            continue
         t.type('127.0.0.1:8443')
         if asks is None:
             t.see('UniFi shows its certificate')
@@ -941,6 +948,115 @@ def windows():
         ok(f'the command answered with {answer} after a yes in the menu: says so', 'confirmed in another window' in out and 'Undone' not in out and 'Too late' not in out and c.returncode == 0 and read(CONFIRMED) == read(FILE) != text) or print(out)
         t.press('q')
         t.ended()
+
+    # A window that ended before the rules of its change loaded, and a yes in the menu
+    text = read(FILE)
+    with open(FILE, 'w') as o:
+        o.write(text.replace('[90, ', '[90, 99, ', 1))
+    c = subprocess.Popen(['cable-lock', 'apply'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=os.environ | {'CABLE_LOCK_SECONDS': '60'})
+    t = Terminal(CABLE_LOCK_SECONDS='60')
+    t.see('Does everything still work?')
+    c.kill()
+    c.communicate()
+    p = change.pending()
+    change.write(change.PENDING, json.dumps(p | {'loading': True}))
+    t.read(1.5)
+    ok('rules that never loaded: the menu does not ask if everything still works', 'The new rules are loading.' in t.text() and 'still work' not in t.text() and 'y - yes' not in t.text()) or print(t.text())
+    top = t.text().splitlines()[0]
+    ok('and the top line does not wait for a yes', 'loading the rules' in top and 'your yes' not in top) or print(top)
+    t.press('y')
+    t.read(1)
+    ok('and a yes does nothing', 'The new rules are loading.' in t.text() and change.pending() and read(CONFIRMED) == text) or print(t.text())
+    change.write(change.PENDING, json.dumps(p))
+    t.see('Does everything still work?')
+    change.write(change.PENDING, json.dumps(p | {'loading': True}))
+    t.see('The new rules are loading.')
+    t.press('n')
+    t.see('Undone: the earlier rules are back.')
+    ok('loaded after all: the question; and a no undoes them at any moment', not change.pending() and read(CONFIRMED) == text)
+    t.press(ENTER, 'q', 'y')
+    t.ended()
+
+    # The command asks about a change that is undone in the menu, where another one waits by then
+    for answer in ('y', 'n'):
+        with open(FILE, 'w') as o:
+            o.write(text.replace('[90, ', '[90, 99, ', 1))
+        c = subprocess.Popen(['cable-lock', 'apply'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=os.environ | {'CABLE_LOCK_SECONDS': '60'})
+        t = Terminal(CABLE_LOCK_SECONDS='60')
+        t.see('Does everything still work?')
+        t.press('n')
+        t.see('Undone: the earlier rules are back.')
+        t.press(ENTER)
+        open_vlan(t, 89)
+        t.apply()
+        t.press(ENTER)
+        t.see('Does everything still work?')
+        out = c.communicate(answer + '\n', timeout=10)[0]
+        t.read(1)
+        ok(f'the command answered with {answer} when another change waits in the menu: that one still waits', 'another one waits' in out and c.returncode == 1 and 'Does everything still work?' in t.text() and read(CONFIRMED) == text) or print(out, t.text())
+        t.press('n')
+        t.see('Undone')
+        t.press(ENTER, 'q', 'y')
+        t.ended()
+    # and where another one was even confirmed
+    with open(FILE, 'w') as o:
+        o.write(text.replace('[90, ', '[90, 99, ', 1))
+    c = subprocess.Popen(['cable-lock', 'apply'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=os.environ | {'CABLE_LOCK_SECONDS': '60'})
+    t = Terminal(CABLE_LOCK_SECONDS='60')
+    t.see('Does everything still work?')
+    t.press('n')
+    t.see('Undone: the earlier rules are back.')
+    t.press(ENTER)
+    open_vlan(t, 89)
+    t.apply()
+    t.press(ENTER)
+    t.see('Does everything still work?')
+    t.press('y')
+    t.see('all cables on')
+    out = c.communicate('y\n', timeout=10)[0]
+    ok('the command answered when another change was confirmed in the menu: not called its own', 'Other settings are in use now, confirmed in another window.' in out and 'It was confirmed' not in out and c.returncode == 1 and '89' in read(CONFIRMED)) or print(out)
+    t.press('q')
+    t.ended()
+    for f in (FILE, CONFIRMED):
+        with open(f, 'w') as o:
+            o.write(text)
+    sh('systemctl restart cable-lock')
+
+    # A y that was typed before the question is no answer to it
+    t = Terminal(CABLE_LOCK_SECONDS='60')
+    t.see('all cables on')
+    open_vlan(t, 88)
+    t.apply()
+    slow = ("mv /usr/sbin/nft /usr/sbin/nft.real; printf '#!/bin/sh\\nsleep 1\\nexec /usr/sbin/nft.real \"$@\"\\n' > /usr/sbin/nft; chmod +x /usr/sbin/nft")
+    sh(slow)
+    t.press(ENTER)
+    t.see('Applying')
+    t.press('y', 'y')
+    ok('a y while the rules load: typed before the question', 'still work' not in t.text())
+    t.see('Does everything still work?', 30)
+    sh('mv /usr/sbin/nft.real /usr/sbin/nft')
+    t.read(1.5)
+    ok('and the question still waits', 'Does everything still work?' in t.text() and change.pending() and read(CONFIRMED) == text) or print(t.text())
+    t.press('n')
+    t.see('Undone: the earlier rules are back.')
+    t.press(ENTER, 'q', 'y')
+    t.ended()
+    with open(FILE, 'w') as o:
+        o.write(text.replace('[90, ', '[90, 99, ', 1))
+    sh(slow)
+    t = Terminal(command=('cable-lock', 'apply'), CABLE_LOCK_SECONDS='60')
+    t.read(.8)
+    t.press('y\n')
+    ok('the same with the command: typed before the question', 'still work' not in t.text())
+    t.see('Does everything still work?', 30)
+    sh('mv /usr/sbin/nft.real /usr/sbin/nft')
+    t.read(1.5)
+    ok('and its question still waits', 'Saved' not in t.text() and change.pending() and read(CONFIRMED) == text) or print(t.text())
+    t.press('n\n')
+    t.see('Undone: the earlier rules are back.')
+    t.ended()
+    with open(FILE, 'w') as o:
+        o.write(text)
 
     t = Terminal(CABLE_LOCK_SECONDS='30')
 

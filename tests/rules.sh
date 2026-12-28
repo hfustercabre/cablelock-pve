@@ -83,6 +83,40 @@ is "a bridge, a VLAN interface: refused, they are no cables" "$(for p in vmbr1 n
 # a port that came after the rules, on a kernel that doesn't lock it by itself
 nft delete chain netdev cable-lock cable-second; s=$(passes nic2 2 $X 0); cable-lock check > /tmp/o; is "a port that came after the rules: locked at the next check" "$s $(passes nic2 2 $X 0) $(grep -c 'loaded again: second' /tmp/o)" "yes no 1"
 systemctl stop cable-lock; cable-lock check >/dev/null; is "the service stopped on purpose: the check doesn't lock again" "$(passes nic2 2 $X 0)" yes; systemctl start cable-lock
+# who is on a cable is known from what passed: whatever a bridge forgets, or the ARP says
+nas(){ # PORT NUMBER
+  load <<E
+[cable.direct]
+port = "$1"
+[cable.direct.device.nas]
+mac = "$PC"
+check = "ssh"
+address = "10.99.$2.2:22"
+E
+  mkdir -p /etc/cable-lock/keys; echo '10.99.0.0 ssh-ed25519 AAAA' > /etc/cable-lock/keys/nas; }
+how(){ CABLE_LOCK_WAIT=1 python3 - <<'P'
+import sys; sys.path.insert(0, '/usr/lib/cable-lock')
+from cable_lock import change, keys
+print(keys.look(change.confirmed())['nas'])
+P
+}
+nas nic1 1; ip neigh flush all; s=$(how)
+ip netns exec outside python3 - $PC $X <<'P'
+import socket, sys
+m, x = (bytes.fromhex(a.replace(':', '')) for a in sys.argv[1:])
+s = socket.socket(17, 3); s.bind(('c-nic1', 0))
+s.send(bytes([255] * 6) + m + bytes.fromhex('0806' '0001' '0800' '0604' '0001') + x + bytes([10, 99, 1, 2]) + bytes(6) + bytes([10, 99, 1, 1]) + bytes(18))
+P
+sleep .2; is "a copied MAC that says another one in its ARP, on a port without a bridge: it is asked for its key" "$s, $(ip neigh show dev nic1 | grep -c $X), $(how)" "None, 1, no key"
+is "who passed is not shown as dropped" "$(cable-lock status | grep -c '^direct .*on, 0 dropped') $(python3 -c "
+import sys; sys.path.insert(0, '/usr/lib/cable-lock')
+from cable_lock import change, rules
+print(rules.strangers(change.confirmed()))")" "1 {}"
+ip -n outside link set c-nic1 down; sleep .2; s=$(how); ip -n outside link set c-nic1 up; is "unplugged: not connected at once, although it passed a moment ago" "$s" None
+nas nic2 2; ip link set vmbr1 type bridge ageing_time 0; s=$(how); is "a bridge that forgets at once: the device is asked" "$s, $(passes nic2 2 $PC 0), $(how)" "None, yes, no key"
+ip -n outside link set c-nic1 address $X; nas nic1 1; ip link add bond0 type bond; ip addr flush dev nic1; ip link set nic1 down; ip link set nic1 master bond0; ip link set bond0 up; ip link set nic1 up; ip neigh flush all; s=$(how)
+sleep .5; passes nic1 1 $PC 0 >/dev/null; is "a port put in a bond after it was locked: the device is asked" "$s, $(how)" "None, no key"
+ip link set nic1 nomaster; ip link del bond0; ip link set nic1 up; ip addr add 10.99.1.1/24 dev nic1
 # a missing port
 load <<E
 [cable.gone]
@@ -94,7 +128,7 @@ port = "nic1"
 [cable.first.device.pc]
 mac = "$PC"
 E
-rm -f /tmp/mail; for _ in 1 2 3 4; do cable-lock check >/dev/null; done
+rm -f /tmp/mail; for _ in 1 2 3 4; do systemctl start cable-lock-check.service; done      # as the timer does
 is "missing port: the others drop a stranger, 1 email" "$(passes nic1 1 $X 0) $(passes nic1 1 $PC 0) $(grep -c ^Subject: /tmp/mail)" "no yes 1"
 is "the email names the cable and the port" "$(grep -c '^Subject: cable-lock is off: gone$' /tmp/mail) $(grep -c 'A port is missing' /tmp/mail)" "1 1"
 is "status names the missing port" "$(says | grep -c '^gone nic9 off: the port is missing')" 1

@@ -5,3 +5,13 @@ Description=Are the cables locked, and do their devices still have their own key
 Type=oneshot
 ExecStart=/usr/sbin/cable-lock check
 TimeoutStartSec=120
+# It talks to devices that nobody vouches for. Only what neither nft nor a mail program needs is taken away, or its emails could be lost
+CapabilityBoundingSet=~CAP_SYS_ADMIN CAP_SYS_MODULE CAP_SYS_RAWIO CAP_SYS_PTRACE CAP_SYS_BOOT CAP_SYS_TIME CAP_MKNOD CAP_BPF CAP_PERFMON CAP_SYSLOG
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+PrivateDevices=yes
+RestrictNamespaces=yes

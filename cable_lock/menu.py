@@ -94,8 +94,9 @@ class Menu:
         return self.api if settings.with_unifi(settings.devices(self.s)) else ''
 
     def state(self):
-        if change.pending():
-            return 'waiting for your yes', 'yellow'
+        p = change.pending()
+        if p:
+            return 'loading the rules' if p.get('loading') else 'waiting for your yes', 'yellow'
         n = len(self.changes())
         more = f'{n} change{"s" * (n > 1)} not applied   ' if n else ''
         if change.is_off():
@@ -119,7 +120,7 @@ class Menu:
         if r is None:
             return 'asking…', 'dim'
         if name not in r:
-            return ('not checked' if r.get(keys.SELF) or change.is_off() else 'no API key'), 'yellow'
+            return 'not checked', 'yellow'
         return keys.say(r[name]).split(' (')[0], 'dim' if r[name] is None else 'red' if r[name] else 'green'
 
     def mark(self, c):
@@ -220,28 +221,34 @@ class Menu:
         """The new rules are in use: does everything still work? Nothing but y or n is an answer."""
         def rows():
             p = change.pending()
-            t = change.left(p) if p else 0
+            t = change.left(p['until']) if p else 0
             until[0] = p['until'] if p else until[0]
+            if p and p.get('loading'):
+                return [Row('The new rules are loading.', colour='bold'), Row(), Row('If this stays here, they never loaded, and there is nothing to keep.'), Row(), Row('  n - undo the change now'), Row(),
+                        Row(f'Undoing in {t // 60}:{t % 60:02}', colour='yellow')]
             return [Row('The new rules are in use.', colour='bold'), Row(), Row('Does everything still work?'), Row(), Row('  y - yes, keep them'), Row('  n - no, undo them now'), Row(),
                     Row(f'Undoing in {t // 60}:{t % 60:02}', colour='yellow'), Row(), Row(f'Without an answer, or if this window closes, {back}.')]
         until = [0]
         before, back = change.in_use(), 'it is off again' if change.is_off() else 'nothing stays locked' if change.damaged() else 'the earlier rules come back'
         while True:
-            k, _ = self.ui.pick(rows, 'y - yes   n - no', also=('y', 'n'), tick=lambda: None if change.pending() else True, cancel=False)
+            self.ui.forget_typed()      # a y from before would keep rules that nobody tried
+            loading = (change.pending() or {}).get('loading')       # nobody can have tried them yet, so there is no yes
+            k, _ = self.ui.pick(rows, 'n - no' if loading else 'y - yes   n - no', also=('n',) if loading else ('y', 'n'), cancel=False,
+                                tick=lambda was=loading: None if (p := change.pending()) and p.get('loading') == was else True)
             if k == 'y':
                 self.ui.busy('Saving…')
-                if change.confirm():
+                if change.confirm(until[0]):
                     if self.adopt():
                         self.ui.say('Saved.', GONE)
                     return True
             elif k == 'n':
                 self.ui.busy('Undoing…')
-                r = change.undo()
+                r = change.undo(until[0])
                 if r:
                     self.watch.again.set()
                     self.ui.say(f'Undone: {r}.', *[KEPT] * bool(self.changes()))
                     return False
-            if k in ('y', 'n', TICK):       # it was answered elsewhere, or the time is over
+            if k in ('y', 'n', TICK) and not change.pending():       # it was answered elsewhere, or the time is over. If another change waits by now, the question is about that one
                 if change.confirmed_since(before):
                     self.ui.say('It was confirmed in another window.', *[GONE] * self.adopt())
                     return True
@@ -309,7 +316,7 @@ class Menu:
         except FAIL as x:
             self.ui.say('It was not applied:', str(x), colour='red')
             return False
-        if waits:
+        if waits is not None:
             return self.countdown()
         self.fresh()
         return True
@@ -424,6 +431,7 @@ class Menu:
         rows = [Row(f"{'UniFi' if unifi else name} shows its {'SSH key' if how == 'ssh' else 'certificate'}:", colour='bold'), Row(), *(Row('  ' + f[i:i + 50]) for i in range(0, len(f), 50)), Row(),
                 Row(f"If you can, compare it with the one {'that your browser shows for UniFi' if unifi else 'on the device'}. From now on, another one gives an email."), *[Row('Only this one gets the API key.')] * unifi,
                 *[Row('If the device renews its certificate by itself, each renewal gives one too.')] * (how == 'certificate'), Row(), Row('Trust it', 'yes')]
+        self.ui.forget_typed()      # an Enter from before would trust it unseen
         return self.ui.pick(rows)[0] == NEXT
 
     def put_check(self, s, name, r):

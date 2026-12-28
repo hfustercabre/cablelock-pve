@@ -96,6 +96,10 @@ class Screen:
             return TICK
         return KEYS.get(k) or {curses.KEY_UP: 'up', curses.KEY_DOWN: 'down', curses.KEY_LEFT: 'left', curses.KEY_RIGHT: 'right', curses.KEY_BACKSPACE: 'rub', 127: 'rub', 8: 'rub'}.get(k) or (chr(k) if 32 < k < 127 else TICK)
 
+    def forget_typed(self):
+        """What was typed until now is no answer to what comes next."""
+        curses.flushinp()
+
     def pick(self, rows, foot='↑↓ - move   Enter - choose   Esc - back', start=None, also=(), tick=None, cancel=True):
         """The user chooses a line: gives (what they pressed, its value). rows: the lines, or what gives them, asked again at each draw.
         Enter does what the chosen line says, so only when it is in sight. also: other keys that end it too. tick: called at each draw; what it gives, if anything, ends it as (TICK, that).
