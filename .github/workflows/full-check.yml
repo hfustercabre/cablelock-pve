@@ -1,7 +1,7 @@
 name: Full check
 
 # Everything, on the pull request from dev to stg. stg and then main are moved forward to that same commit,
-# and tests/full-check-passed.sh asks for this check by its name, "Full check": before stg moves, and at a release.
+# and tests/commit-checked.sh asks for this check by its name, "Full check": before stg moves, and at a release.
 on:
   pull_request:
     branches: [stg]
@@ -17,10 +17,19 @@ concurrency:
 
 jobs:
   full:
-    name: Full check
+    # From another branch, or a fork, it has another name: only dev goes into stg.
+    name: ${{ github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'Full check' || 'Not from dev' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Only dev goes into stg
+        env:
+          FROM: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
+        run: |
+          if [ "$FROM" != "$GITHUB_REPOSITORY:dev" ]; then
+            echo "::error::Only dev goes into stg. Open the pull request into dev."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
