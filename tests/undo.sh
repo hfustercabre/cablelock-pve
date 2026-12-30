@@ -1,4 +1,5 @@
 # The automatic undo: every way of not saying yes brings the earlier rules back
+# shellcheck shell=bash
 . tests/lib.sh
 cable nic1 1
 A=02:00:00:00:00:0a B=02:00:00:00:00:0b

@@ -1,9 +1,9 @@
 #!/bin/bash
 # Runs the tests in containers of Debian 13 with pretend cables: nothing of this machine is touched. Needs Docker.
-# Use: tests/run.sh [rules|undo|settings|menu|package|install|keys ...]   all of them without a name, each in its own container
+# Use: tests/run.sh [rules|undo|settings|menu|package|install|keys|gate ...]   all of them without a name, each in its own container
 set -u
 cd "$(dirname "$0")/.." || exit 2
-[ $# -gt 0 ] || set -- rules undo settings menu package install keys
+[ $# -gt 0 ] || set -- rules undo settings menu package install keys gate
 parts=(); for t in "$@"; do parts+=("$t"); [ "$t" != menu ] || parts+=(change windows limits); done      # the menu's tests are long: four parts, side by side
 set -- "${parts[@]}"
 docker build -q -t cable-lock-test tests >/dev/null || exit 2

@@ -1,7 +1,9 @@
 # Shared by the shell tests: the results, and pretend cables between this machine and another one ("outside")
+# shellcheck shell=bash
 good=0; bad=0; n=0
 is(){ if [ "$2" = "$3" ]; then good=$((good+1)); echo "OK  $1"; else bad=$((bad+1)); echo "BAD $1: $2, expected $3"; fi; }
 end(){ echo "RESULT $good of $((good+bad))"; [ $bad = 0 ]; exit; }
+# shellcheck disable=SC2034      # for the tests that read this file
 SET=/etc/cable-lock/settings.toml
 ip netns add outside
 # cable NAME NUMBER: a port with an address on each VLAN (10.1VLAN.NUMBER.1); the other end is c-NAME

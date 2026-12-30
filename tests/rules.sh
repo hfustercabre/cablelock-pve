@@ -1,4 +1,5 @@
 # Who gets through a locked cable and who doesn't
+# shellcheck shell=bash
 . tests/lib.sh
 load(){ mkdir -p /var/lib/cable-lock; cat > /var/lib/cable-lock/confirmed.toml; systemctl restart cable-lock || { echo "BAD the rules don't load"; exit 1; }; }
 SW=02:00:00:00:00:10 KVM=02:00:00:00:00:20 PC=02:00:00:00:00:30 X=02:00:00:00:00:66

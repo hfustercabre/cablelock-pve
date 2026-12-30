@@ -1,4 +1,5 @@
 # The package: installing locks nothing, an update never opens the cables, and removing it leaves nothing behind
+# shellcheck shell=bash
 . tests/lib.sh
 files(){ find / -xdev \( -path /proc -o -path /sys -o -path /tmp -o -path /run -o -path /src -o -path /var/lib/dpkg -o -path /var/log -o -path /var/cache -o -path /var/lib/systemd -o -path /var/lib/apt \) -prune -o -print | sort; find /run -name '*cable-lock*'; }
 get(){ apt-get install -yq "$1" >/tmp/apt 2>&1; }
