@@ -394,9 +394,11 @@ try:
     os.dup2(mine, 0)
     ok('what is typed on this machine does not reach the device', x == '' and not change.read(W + '/typed') and os.read(r, 99) == b'typed in the menu\n')
     os.close(r)
-    before = memory()
+    before, keys.LONGEST = memory(), 30     # as in use: on a busy machine 200 MB take more than 3 seconds
     open_door('head -c 200000000 /dev/zero')
-    ok('a device that sends 200 MB: its key is right, and nothing of that is kept', tried(keys.by_ssh, address, keys.saved(AP)) == '' and memory() - before < 50)
+    x = tried(keys.by_ssh, address, keys.saved(AP))
+    ok('a device that sends 200 MB: its key is right, and nothing of that is kept', x == '' and memory() - before < 50) or print(repr(x), memory() - before)
+    keys.LONGEST = 3
     before, t = memory(), time.monotonic()
     open_door('head -c 200000000 /dev/zero >&2')
     ok('the same as an error message: cut, and not a right key', tried(keys.by_ssh, address, keys.saved(AP)) == 'no key' and memory() - before < 50 and time.monotonic() - t < 3)
