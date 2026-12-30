@@ -1,17 +1,8 @@
-<table align="center">
-<tr>
-<td><img src=".github/logo.svg" alt="" width="128"></td>
-<td>
+<p align="center"><img src=".github/logo.svg" alt="" width="128"></p>
 
-# CableLock PVE
+<h1 align="center">CableLock PVE</h1>
 
-**Each network cable lets in only its own devices**
-
-For Proxmox Virtual Environment
-
-</td>
-</tr>
-</table>
+<p align="center"><b>Each network cable lets in only its own devices</b><br>For Proxmox Virtual Environment</p>
 
 For Proxmox Virtual Environment: each network cable of the machine lets in only the devices that you choose. If somebody unplugs your NAS and connects a laptop there, the laptop gets nothing. An email warns when a device no longer shows its own key: a MAC address can be copied, a key can't.
 
