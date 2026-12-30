@@ -1,4 +1,4 @@
-<img src="logo.svg" alt="" width="96">
+<img src=".github/logo.svg" alt="" width="96">
 
 # CableLock PVE
 

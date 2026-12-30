@@ -761,7 +761,7 @@ try:
     os.rmdir(keys.NUMBERS + '.new')
     nft()
     check()
-    g = open('grafana.json').read()
+    g = open('package/grafana.json').read()
     ok('the dashboard asks only for what is written', set(re.findall(r'cable_lock_\w+', g)) == set(re.findall(r'^# TYPE (\w+)', open(keys.NUMBERS).read(), re.M)))
 
     # Off, waiting for a yes, and settings that can't be read
