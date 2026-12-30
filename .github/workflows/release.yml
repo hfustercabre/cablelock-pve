@@ -1,6 +1,7 @@
 name: Release
 
-# A tag such as v1.0.0: the tests, then the package and its checksum in a release. Apart, so that what the tests run can't touch the release.
+# A tag such as v1.0.0: the package and its checksum in a release. The tests don't run again:
+# the commit must have passed the full check on its way from dev to stg.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -9,28 +10,25 @@ permissions:
   contents: read
 
 jobs:
-  tests:
-    name: Tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Everything, in containers of Debian 13
-        run: tests/run.sh
-
   release:
     name: Package
-    needs: tests
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write     # to make the release
+      checks: read        # to see that the commit passed the full check
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The commit passed the full check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?check_name=Full%20check&per_page=100" --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success")] | length')
+          echo "Full checks passed by $commit: $passed"
+          [ "$passed" -gt 0 ] || { echo "::error::$commit has not passed the full check: it goes from dev to stg first"; exit 1; }
       - name: Package
         run: package/build.sh "${GITHUB_REF_NAME#v}" out
       - name: Release
