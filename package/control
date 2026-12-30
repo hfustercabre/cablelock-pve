@@ -5,7 +5,7 @@ Maintainer: Héctor Fuster Cabré <hfustercabre@users.noreply.github.com>
 Depends: pve-manager (>= 9~), python3 (>= 3.13), nftables (>= 1.1), iproute2, openssh-client, systemd, default-mta | mail-transport-agent
 Section: admin
 Priority: optional
-Homepage: https://github.com/hfustercabre/cable-lock-pve
+Homepage: https://github.com/hfustercabre/cablelock-pve
 Description: CableLock PVE: each network cable lets in only its own devices
  Every physical port of a Proxmox VE machine accepts only the devices chosen
  for it, by their MAC address, and an email warns when one of them no longer

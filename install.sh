@@ -1,9 +1,9 @@
 #!/bin/bash
 # Installs or updates CableLock PVE on Proxmox VE 9: downloads the latest package and its checksum, compares them, and installs it.
 # Use, in the Shell of the Proxmox machine:
-#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/hfustercabre/cable-lock-pve/main/install.sh)"
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/hfustercabre/cablelock-pve/main/install.sh)"
 set -euo pipefail
-from=${CABLE_LOCK_FROM:-https://github.com/hfustercabre/cable-lock-pve/releases/latest/download}
+from=${CABLE_LOCK_FROM:-https://github.com/hfustercabre/cablelock-pve/releases/latest/download}
 
 stop(){ echo "cable-lock: $1. Nothing was installed." >&2; exit 1; }
 
