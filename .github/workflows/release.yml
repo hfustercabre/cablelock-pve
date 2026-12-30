@@ -1,6 +1,6 @@
 name: Release
 
-# A tag such as v1.0.0, or v1.0.0-rc.1 for a pre-release: the package and its checksum in a release. The tests don't run again:
+# A tag such as v1.0.0, or v1.0.0-rc.1 for a pre-release: the package, its checksum and install.sh in a release. The tests don't run again:
 # the commit must have passed the full check on its way from dev to stg. A version comes from main, a pre-release from stg too.
 on:
   push:
@@ -36,4 +36,4 @@ jobs:
         run: |
           kind=()
           case $GITHUB_REF_NAME in *-*) kind=(--prerelease) ;; esac     # never the latest one, which install.sh takes
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes "${kind[@]}" out/cable-lock.deb out/cable-lock.deb.sha256
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes "${kind[@]}" out/cable-lock.deb out/cable-lock.deb.sha256 install.sh

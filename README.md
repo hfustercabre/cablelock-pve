@@ -29,7 +29,7 @@ For Proxmox Virtual Environment: each network cable of the machine lets in only 
 It needs Proxmox VE 9; it was tried on 9.3. In the Shell of the machine:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/hfustercabre/cablelock-pve/main/install.sh)"
+bash -c "$(curl -fsSL https://github.com/hfustercabre/cablelock-pve/releases/latest/download/install.sh)"
 ```
 
 [install.sh](install.sh) is short: it downloads the latest package, compares its checksum and installs it with `apt`. The same line updates it. Without the script:

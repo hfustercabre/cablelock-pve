@@ -15,4 +15,6 @@ printf '#!/bin/sh\n/usr/bin/apt-get.real "$@"; exit 100\n' > /tmp/apt; mv /usr/b
 is "apt fails for another package: not called uninstalled" "$(line) $(grep -c 'Nothing was installed' /tmp/o) $(grep -c 'apt failed' /tmp/o)" "1 0 1"; mv /usr/bin/apt-get.real /usr/bin/apt-get
 is "the same line again: still there" "$(line) $(there)" "0 installed"
 is "no file left behind in /tmp" "$(find /tmp -maxdepth 1 -name 'tmp.*' | wc -l)" 0
+of(){ grep -o 'bash -c "$(curl [^)]*)"' "$1"; }
+is "the README's line is the script's own, from the latest release, which holds it" "$([ "$(of README.md)" = "$(of install.sh)" ] && echo same) $(of README.md | grep -c '/releases/latest/download/install.sh)') $(grep -c '^ *gh release create .* install.sh$' .github/workflows/release.yml)" "same 1 1"
 end
