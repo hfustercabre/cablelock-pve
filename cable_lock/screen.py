@@ -54,8 +54,8 @@ class Screen:
             self.w.refresh()
             return False
         text, colour = self.state()
-        self.put(0, 1, 'cable-lock', curses.A_BOLD)
-        text = text if len(text) < w - 13 else text[:w - 15] + '…'
+        self.put(0, 1, 'CableLock PVE', curses.A_BOLD)
+        text = text if len(text) < w - 16 else text[:w - 18] + '…'
         self.put(0, w - len(text) - 1, text, self.colours[colour])
         self.put(1, 0, '─' * LEFT + '┬' + '─' * (w - LEFT - 1), curses.A_DIM)
         for y in range(2, h - 1):

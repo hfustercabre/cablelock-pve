@@ -1,9 +1,11 @@
-# cable-lock
+<img src="logo.svg" alt="" width="96">
 
-Each network cable of a Proxmox machine lets in only the devices that you choose. If somebody unplugs your NAS and connects a laptop there, the laptop gets nothing. An email warns when a device no longer shows its own key: a MAC address can be copied, a key can't.
+# CableLock PVE
+
+For Proxmox Virtual Environment: each network cable of the machine lets in only the devices that you choose. If somebody unplugs your NAS and connects a laptop there, the laptop gets nothing. An email warns when a device no longer shows its own key: a MAC address can be copied, a key can't.
 
 ```
- cable-lock                                                     ● all cables on
+ CableLock PVE                                                  ● all cables on
 ─────────────────────────┬──────────────────────────────────────────────────────
   Cables                 │ switch   nic1   on   214 dropped
 > switch          ●      │
@@ -25,13 +27,13 @@ Each network cable of a Proxmox machine lets in only the devices that you choose
 It needs Proxmox VE 9. In the Shell of the machine:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/hfustercabre/cable-lock/main/install.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/hfustercabre/cable-lock-pve/main/install.sh)"
 ```
 
 [install.sh](install.sh) is short: it downloads the latest package, compares its checksum and installs it with `apt`. The same line updates it. Without the script:
 
 ```bash
-wget -O /root/cable-lock.deb https://github.com/hfustercabre/cable-lock/releases/latest/download/cable-lock.deb
+wget -O /root/cable-lock.deb https://github.com/hfustercabre/cable-lock-pve/releases/latest/download/cable-lock.deb
 ```
 
 ```bash
@@ -46,7 +48,7 @@ Installing locks nothing. Run `cable-lock`, and it asks which ports to lock, whi
 
 New rules undo themselves after 2 minutes unless you say that everything still works. That holds too if the window closes, the connection drops or the machine restarts. The countdown can't notice what you don't: a device that was off is still blocked after your yes.
 
-An update of cable-lock keeps your settings and doesn't count down: the new version's rules load at once, unless a change is waiting for your answer. Then it says what to run after it.
+An update keeps your settings and doesn't count down: the new version's rules load at once, unless a change is waiting for your answer. Then it says what to run after it.
 
 ## What it does
 
@@ -113,4 +115,6 @@ The menu writes this file again when it saves, so comments added by hand are los
 
 `tests/run.sh` runs everything in containers of Debian 13, with pretend cables. It needs Docker, and touches nothing of the machine it runs on.
 
-MIT licence.
+## Licence
+
+MIT. CableLock PVE is an independent project: Proxmox Server Solutions GmbH, who own the registered trademark Proxmox®, neither make nor endorse it.

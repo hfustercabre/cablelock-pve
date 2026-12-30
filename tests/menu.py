@@ -1394,7 +1394,7 @@ run(lambda ui: ui.pick([Row('the only one', 1), *(Row(f'line {{i}}') for i in ra
     sh('systemctl restart cable-lock; nft delete table netdev cable-lock')
     t = Terminal(columns=85)
     t.see('● off: office-switch')
-    ok('a long state is cut, not left out', '…' in t.text().splitlines()[0])
+    ok('a long state is cut, not left out, and the title stays whole', '…' in t.text().splitlines()[0] and t.text().startswith(' CableLock PVE  ●'))
     t.press('q')
     t.ended()
 

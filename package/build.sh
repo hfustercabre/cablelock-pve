@@ -8,7 +8,7 @@ root=$(mktemp -d); trap 'rm -rf "${root:?}"' EXIT; chmod 755 "$root"
 install -D -m 755 cable-lock "$root/usr/sbin/cable-lock"
 install -D -m 644 -t "$root/usr/lib/cable-lock/cable_lock" cable_lock/*.py
 install -D -m 644 -t "$root/usr/lib/systemd/system" systemd/*
-install -D -m 644 -t "$root/usr/share/doc/cable-lock" README.md grafana.json
+install -D -m 644 -t "$root/usr/share/doc/cable-lock" README.md grafana.json logo.svg
 install -D -m 644 LICENSE "$root/usr/share/doc/cable-lock/copyright"
 mkdir "$root/DEBIAN" "$root/etc" "$root/etc/cable-lock"
 install -m 755 package/preinst package/postinst package/prerm package/postrm "$root/DEBIAN"
