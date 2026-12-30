@@ -1,7 +1,7 @@
 name: Full check
 
 # Everything, on the pull request from dev to stg. stg and then main are moved forward to that same commit,
-# and a release asks for this check by its name: "Full check".
+# and tests/full-check-passed.sh asks for this check by its name, "Full check": before stg moves, and at a release.
 on:
   pull_request:
     branches: [stg]

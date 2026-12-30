@@ -1,10 +1,10 @@
 name: Release
 
-# A tag such as v1.0.0: the package and its checksum in a release. The tests don't run again:
-# the commit must be in main and have passed the full check on its way from dev to stg.
+# A tag such as v1.0.0, or v1.0.0-rc.1 for a pre-release: the package and its checksum in a release. The tests don't run again:
+# the commit must have passed the full check on its way from dev to stg. A version comes from main, a pre-release from stg too.
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']
 
 permissions:
   contents: read
@@ -21,19 +21,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0      # with main, to see that the commit is in it
-      - name: The commit is in main
-        run: git merge-base --is-ancestor HEAD origin/main || { echo "::error::This commit is not in main"; exit 1; }
-      - name: The commit passed the full check
+          fetch-depth: 0      # with main and stg, to see that the commit is in them
+      - name: From the right branch, and passed the full check
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          tests/full-check-passed.sh "$(git rev-parse HEAD)" ||
-            { echo "::error::This commit has no clean full check: it goes from dev to stg first"; exit 1; }
+        run: tests/release-allowed.sh "$GITHUB_REF_NAME"
       - name: Package
         run: package/build.sh "${GITHUB_REF_NAME#v}" out
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes out/cable-lock.deb out/cable-lock.deb.sha256
+        run: |
+          kind=()
+          case $GITHUB_REF_NAME in *-*) kind=(--prerelease) ;; esac     # never the latest one, which install.sh takes
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes "${kind[@]}" out/cable-lock.deb out/cable-lock.deb.sha256

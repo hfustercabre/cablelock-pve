@@ -2,7 +2,7 @@
 # Builds the Debian package. Use: package/build.sh VERSION FOLDER   gives FOLDER/cable-lock.deb and its checksum
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=$1 out=$2
+version=${1/-/'~'} out=$2     # 1.0.0-rc.1 is 1.0.0~rc.1 for Debian: older than 1.0.0
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([~+][a-z0-9.]+)?$ ]] || { echo "Not a version: $version" >&2; exit 2; }
 root=$(mktemp -d); trap 'rm -rf "${root:?}"' EXIT; chmod 755 "$root"
 install -D -m 755 cable-lock "$root/usr/sbin/cable-lock"
