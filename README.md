@@ -120,4 +120,6 @@ The menu writes this file again when it saves, so comments added by hand are los
 
 ## Licence
 
-MIT. CableLock PVE is an independent project: Proxmox Server Solutions GmbH, who own the registered trademark Proxmox®, neither make nor endorse it.
+Copyright (C) 2026 Héctor Fuster Cabré. [GNU General Public License, version 3](LICENSE); 0.1.0 was MIT.
+
+CableLock PVE is an independent project: Proxmox Server Solutions GmbH, who own the registered trademark Proxmox®, neither make nor endorse it.
