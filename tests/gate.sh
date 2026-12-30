@@ -1,4 +1,4 @@
-# Which commits a release takes: the release workflow's own step, in a pretend repository, with GitHub's answers from a pretend gh
+# Which commits a release takes, and which branch goes into stg and main: the workflows' own steps, in a pretend repository, with GitHub's answers from a pretend gh
 # shellcheck shell=bash
 . tests/lib.sh
 mkdir -p /tmp/bin; export PATH=/tmp/bin:$PATH GITHUB_REPOSITORY=o/r
@@ -13,8 +13,13 @@ chmod 755 /tmp/bin/gh
 answer(){
   jq -n --arg app "${APP:-github-actions}" --arg name "${NAME:-Full check}" '{check_runs: [$ARGS.positional[] | {name: $name, app: {slug: $app}} + (if . == "running" then {status: "in_progress", conclusion: null} else {status: "completed", conclusion: .} end)]}' --args "$@" > /tmp/answer
 }
-# The step's lines, from the workflow
-awk '/- name: From the right branch, and passed the full check/ { on = 1; next } on && /^      - / { exit } on && run { sub(/^          /, ""); print } on && /run: \|/ { run = 1 }' .github/workflows/release.yml > /tmp/step
+# step WORKFLOW NAME: that step's lines
+step(){ awk -v name="- name: $2" 'index($0, name) { on = 1; next } on && /^      - / { exit } on && run { sub(/^          /, ""); print } on && /run: \|/ { run = 1 }' ".github/workflows/$1.yml"; }
+step release "From the right branch, and passed the full check" > /tmp/step
+# from WORKFLOW NAME BRANCH: may a pull request from there go in: yes or no
+from(){ step "$1" "$2" > /tmp/order; [ -s /tmp/order ] || { echo "no step"; return; }; FROM=$3 bash -e /tmp/order >/dev/null && echo yes || echo no; }
+is "into stg: only this repository's dev" "$(for b in o/r:dev o/r:main x/r:dev; do from full-check "Only dev goes into stg" $b; done | xargs)" "yes no no"
+is "into main: only this repository's stg" "$(for b in o/r:stg o/r:dev x/r:stg; do from into-main "Only stg goes into main" $b; done | xargs)" "yes no no"
 is "the workflow's step is found" "$(grep -c commit-checked.sh /tmp/step)" 1
 # GitHub's own patterns, where a + repeats and a dot is a dot: v1.0.0-rc1 starts nothing
 is "the tags that start a release: a version, or a pre-release with its number" "$(grep '^    tags:' .github/workflows/release.yml)" "    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-[a-z]+.[0-9]+']"

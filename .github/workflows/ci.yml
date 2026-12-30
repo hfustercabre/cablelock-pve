@@ -1,7 +1,7 @@
 name: CI
 
 # Changes come into dev first, with a quick check. From dev to stg runs everything (full-check.yml);
-# from stg to main nothing, as it is the same commit.
+# from stg to main no test, only that it comes from stg (into-main.yml), as it is the same commit.
 on:
   push:
     branches: [dev]

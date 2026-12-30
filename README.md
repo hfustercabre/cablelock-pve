@@ -7,16 +7,16 @@ For Proxmox Virtual Environment: each network cable of the machine lets in only 
 ```
  CableLock PVE                                                  ● all cables on
 ─────────────────────────┬──────────────────────────────────────────────────────
-  Cables                 │ switch   nic1   on   214 dropped
-> switch          ●      │
-  ap              ●      │ Devices
-  nas             ● key  │ sw-main              untagged       right key
-  nic2            ○      │ kvm                  untagged       right key
-                         │ laptop               VLAN 20        MAC only
+  Cables                 │ office   eno1   on   214 dropped
+> office          ●      │
+  camera          ●      │ Devices
+  backup          ● key  │ sw-office            untagged       right key
+  eno4            ○      │ ap-lobby             VLAN 30        right key
+                         │ printer              VLAN 30        MAC only
   Test email             │ Add a device
   Turn off               │
                          │ Open to anyone
-                         │ VLAN 90
+                         │ VLAN 70
                          │
                          │ Rename
                          │ Unlock this cable
@@ -33,7 +33,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/hfustercabre/cablelock-p
 [install.sh](install.sh) is short: it downloads the latest package, compares its checksum and installs it with `apt`. The same line updates it. Without the script:
 
 ```bash
-wget -O /root/cable-lock.deb https://github.com/hfustercabre/cablelock-pve/releases/latest/download/cable-lock.deb
+cd /root && curl -fsSL --remote-name-all https://github.com/hfustercabre/cablelock-pve/releases/latest/download/cable-lock.deb{,.sha256} && sha256sum -c cable-lock.deb.sha256
 ```
 
 ```bash
@@ -53,15 +53,16 @@ An update keeps your settings and doesn't count down: the new version's rules lo
 ## What it does
 
 - **On a locked cable** a device passes on its own VLANs, and anyone on the VLANs that you open, such as a guest network. Everything else is dropped as it comes in. Ports that you don't lock stay as they are.
-- **Every 4 minutes** it asks each device for its SSH key or its certificate and compares it with the saved one. A UniFi device shows neither, so UniFi is asked whether it is online.
-- **An email** goes to `root`, through the notifications of Proxmox, after 4 failed checks, and again each day while it keeps failing. Nothing is blocked because of a key.
-- **Grafana:** if `node_exporter` is installed, the results are written for it. The dashboard is `/usr/share/doc/cable-lock/grafana.json`; its panel Rules also needs the systemd collector of `node_exporter`.
+- **Every 4 minutes** it asks each device for its SSH key or its certificate and compares it with the saved one. A UniFi device shows neither, so UniFi is asked whether it is online. That needs a UniFi console or UniFi OS Server, and an API key that you make there and give in the menu. It is saved for `root` only.
+- **An email** goes to `root`, through the notifications of Proxmox, after 4 failed checks, and again each day while it keeps failing. Nothing is blocked because of a key. Send the test email from the menu once, to see that it arrives and not as spam.
+- **Grafana:** if Debian's package `prometheus-node-exporter` is installed, the results are written for it. The dashboard is `/usr/share/doc/cable-lock/grafana.json`; its panel Rules also needs the systemd collector of `node_exporter`.
 
 ## What it doesn't do
 
 - A VLAN that you open to anyone is open to whoever connects to that cable. On an access point's cable those are usually the ones of the Wi-Fi.
 - It drops what comes in, not what goes out: a stranger on the cable can still hear what the machine sends to everybody.
-- A copied MAC passes until the key check notices it, up to about 16 minutes later, or 22 after the machine starts. With "MAC only" nothing notices it.
+- A copied MAC is never blocked. The key check emails you about it, up to about 16 minutes later, or 22 after the machine starts. With "MAC only" nothing notices it.
+- No email comes when a stranger is blocked, nor when a device is only unplugged. The menu and Grafana show how much was dropped.
 - The key check proves that the real device still answers, not that it is alone on the cable. Nobody notices a copied MAC while the real device stays connected behind the stranger's machine or, with UniFi, anywhere else. Nor one that is unplugged before each check.
 - The cables are open for a moment when the machine starts and shuts down. They also stay open if the rules can't load: then you get an email.
 - It drops frames with two VLAN tags (QinQ), also from known devices.
@@ -88,24 +89,26 @@ If you can't reach the machine over the network, use its screen and keyboard: `c
 ## The settings file
 
 ```toml
-[cable.switch]
-port = "nic1"
-open_vlans = [90]            # anyone may use these
+[cable.office]
+port = "eno1"
+open_vlans = [70]            # anyone may use these
 
-[cable.switch.device.sw-main]
+[cable.office.device.sw-office]
 mac = "02:00:00:00:00:10"
-check = "unifi"              # ssh, certificate, unifi or none
-address = "192.0.2.5:11443"  # UniFi's, not the switch's
+check = "ssh"                # ssh, certificate, unifi or none
+address = "192.0.2.2:22"
 
-[cable.switch.device.kvm]
+[cable.office.device.ap-lobby]
 mac = "02:00:00:00:00:20"
-check = "ssh"
-address = "192.0.2.20:22"
+vlans = [30]                 # one or several; 0, or no line: untagged
+behind = "sw-office"         # it only reaches this cable through that device
+check = "unifi"
+address = "192.0.2.5:443"    # UniFi's, not the access point's
 
-[cable.switch.device.laptop]
+[cable.office.device.printer]
 mac = "02:00:00:00:00:30"
-vlans = [20]                 # one or several; 0, or no line: untagged
-behind = "sw-main"           # it only reaches this cable through that device
+vlans = [30]
+behind = "sw-office"
 check = "none"
 ```
 

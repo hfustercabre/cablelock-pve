@@ -1,0 +1,24 @@
+name: Into main
+
+# No test: main takes the commit that passed the full check on its way from dev to stg.
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  order:
+    # main's rule asks for "From stg into main": from another branch, or a fork, it has another name.
+    name: ${{ github.head_ref == 'stg' && github.event.pull_request.head.repo.full_name == github.repository && 'From stg into main' || 'Not from stg' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Only stg goes into main
+        env:
+          FROM: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
+        run: |
+          if [ "$FROM" != "$GITHUB_REPOSITORY:stg" ]; then
+            echo "::error::Only stg goes into main. Open the pull request into dev."
+            exit 1
+          fi
