@@ -1,6 +1,17 @@
-<img src=".github/logo.svg" alt="" width="96">
+<table align="center">
+<tr>
+<td><img src=".github/logo.svg" alt="" width="128"></td>
+<td>
 
 # CableLock PVE
+
+**Each network cable lets in only its own devices**
+
+For Proxmox Virtual Environment
+
+</td>
+</tr>
+</table>
 
 For Proxmox Virtual Environment: each network cable of the machine lets in only the devices that you choose. If somebody unplugs your NAS and connects a laptop there, the laptop gets nothing. An email warns when a device no longer shows its own key: a MAC address can be copied, a key can't.
 
@@ -24,7 +35,7 @@ For Proxmox Virtual Environment: each network cable of the machine lets in only 
 
 ## Install
 
-It needs Proxmox VE 9. In the Shell of the machine:
+It needs Proxmox VE 9; it was tried on 9.3. In the Shell of the machine:
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/hfustercabre/cablelock-pve/main/install.sh)"
@@ -116,7 +127,7 @@ The menu writes this file again when it saves, so comments added by hand are los
 
 ## Tests
 
-`tests/run.sh` runs everything in containers of Debian 13, with pretend cables. It needs Docker, and touches nothing of the machine it runs on.
+`tests/run.sh` runs everything in containers of Debian 13, with pretend cables. It needs Docker. The containers are privileged: run it on your own computer, not on a server.
 
 ## Licence
 
