@@ -6,6 +6,8 @@ end(){ echo "RESULT $good of $((good+bad))"; [ $bad = 0 ]; exit; }
 # shellcheck disable=SC2034      # for the tests that read this file
 SET=/etc/cable-lock/settings.toml
 ip netns add outside
+# No IPv6 there: it sends frames nobody asked for, and one more dropped frame is a wrong count
+ip netns exec outside sysctl -qw net.ipv6.conf.default.disable_ipv6=1 || exit 1
 # cable NAME NUMBER: a port with an address on each VLAN (10.1VLAN.NUMBER.1); the other end is c-NAME
 cable(){
   ip link add "$1" type veth peer name "c-$1" netns outside; ip link set "$1" up; ip -n outside link set "c-$1" up; ip addr add "10.99.$2.1/24" dev "$1"
