@@ -1,10 +1,11 @@
 name: Full check
 
-# Everything, once: on the pull request from dev to stg, and on a hotfix's to stg or main. stg and main are moved forward to that same
-# commit, and tests/commit-checked.sh asks for this check by its name, "Full check": before stg moves, and at a release.
+# Everything, once, on the pull request to stg, from dev or a hotfix. stg and then main are moved forward to that same commit, and
+# tests/commit-checked.sh asks for this check by its name, "Full check": before stg moves, and at a release. Never on a pull request to
+# main (into-main.yml): GitHub counts a check only from its workflow's newest run on the commit, so a run there would undo this one's pass.
 on:
   pull_request:
-    branches: [stg, main]
+    branches: [stg]
 
 # The token only reads the code.
 permissions:
@@ -18,9 +19,7 @@ concurrency:
 jobs:
   full:
     # From another branch, or a fork, it has another name: only dev or a hotfix goes into stg.
-    name: ${{ github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'hotfix/') || (github.head_ref == 'dev' && github.base_ref == 'stg')) && 'Full check' || 'Not from dev or a hotfix' }}
-    # From stg to main: the commit has passed already.
-    if: github.base_ref == 'stg' || startsWith(github.head_ref, 'hotfix/')
+    name: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'dev' || startsWith(github.head_ref, 'hotfix/')) && 'Full check' || 'Not from dev or a hotfix' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -37,7 +36,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0      # with the branches, for the next step
       - name: A hotfix brings nothing of dev into stg
-        if: github.head_ref != 'dev' && github.base_ref == 'stg'
+        if: github.head_ref != 'dev'
         env:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |

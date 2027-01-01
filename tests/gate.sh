@@ -16,10 +16,15 @@ answer(){
 # step WORKFLOW NAME: that step's lines
 step(){ awk -v name="- name: $2" 'index($0, name) { on = 1; next } on && /^      - / { exit } on && run { sub(/^          /, ""); print } on && /run: \|/ { run = 1 }' ".github/workflows/$1.yml"; }
 step release "From the right branch, and passed the full check" > /tmp/step
-# from WORKFLOW NAME BRANCH: may a pull request from there go in: yes or no
-from(){ step "$1" "$2" > /tmp/order; [ -s /tmp/order ] || { echo "no step"; return; }; FROM=$3 bash -e /tmp/order >/dev/null && echo yes || echo no; }
+# from WORKFLOW NAME BRANCH [RESULT]: may a pull request from there go in, its full check having ended so: yes or no
+from(){ step "$1" "$2" > /tmp/order; [ -s /tmp/order ] || { echo "no step"; return; }; FROM=$3 FULL=${4:-skipped} bash -e /tmp/order >/dev/null && echo yes || echo no; }
 is "into stg: only this repository's dev, or a hotfix" "$(for b in o/r:dev o/r:hotfix/one o/r:main o/r:fix/one x/r:dev x/r:hotfix/one; do from full-check "Only dev or a hotfix" $b; done | xargs)" "yes yes no no no no"
-is "into main: only this repository's stg, or a hotfix" "$(for b in o/r:stg o/r:hotfix/one o/r:dev o/r:fix/one x/r:stg x/r:hotfix/one; do from into-main "Only stg or a hotfix" $b; done | xargs)" "yes yes no no no no"
+into="Only stg, or a hotfix that passed the full check"
+is "into main: only this repository's stg, or a hotfix" "$(for b in o/r:stg o/r:hotfix/one o/r:dev o/r:fix/one x/r:stg x/r:hotfix/one; do from into-main "$into" $b success; done | xargs)" "yes yes no no no no"
+is "into main: stg without a test, a hotfix not" "$(from into-main "$into" o/r:stg) $(for r in skipped failure cancelled; do from into-main "$into" o/r:hotfix/one $r; done | xargs)" "yes no no no"
+# GitHub counts a check only from its workflow's newest run on the commit: full-check.yml, run again into main, would undo its pass
+is "nothing into main runs full-check.yml" "$(grep -h 'branches:' .github/workflows/full-check.yml .github/workflows/into-main.yml | xargs)" "branches: [stg] branches: [main]"
+is "a hotfix into main gets the same tests" "$(grep -E '^ +run: tests/' .github/workflows/into-main.yml)" "$(grep -E '^ +run: tests/' .github/workflows/full-check.yml)"
 step full-check "A hotfix brings nothing of dev into stg" > /tmp/into-stg
 step into-main "A hotfix brings nothing that waits in stg or dev" > /tmp/into-main
 is "the workflow's step is found" "$(grep -c commit-checked.sh /tmp/step)" 1

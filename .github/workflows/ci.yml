@@ -1,7 +1,7 @@
 name: CI
 
-# Changes come into dev first, with a quick check. From dev to stg, and for a hotfix to stg or main, runs everything
-# (full-check.yml); from stg to main no test, only that it comes from stg (into-main.yml), as it is the same commit.
+# Changes come into dev first, with a quick check. Everything runs on the way to stg (full-check.yml); from stg to main
+# no test, only that it comes from stg, as it is the same commit, but everything for a hotfix (into-main.yml).
 on:
   push:
     branches: [dev]

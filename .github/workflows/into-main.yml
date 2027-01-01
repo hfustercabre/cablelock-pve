@@ -1,7 +1,7 @@
 name: Into main
 
-# No test: main takes the commit that passed the full check on its way to stg or, a hotfix's, on this pull request
-# (full-check.yml). main's rule asks for both names.
+# From stg no test: main takes the commit that passed the full check on its way there. A hotfix that comes straight to main gets
+# everything here, the same as full-check.yml's. main's rule asks for "Into main".
 on:
   pull_request:
     branches: [main]
@@ -10,28 +10,25 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels its older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  order:
-    # main's rule asks for "Into main": from another branch, or a fork, it has another name.
-    name: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'stg' || startsWith(github.head_ref, 'hotfix/')) && 'Into main' || 'Not from stg or a hotfix' }}
+  full:
+    # A release asks for "Full check". Skipped, its name is this line as written: GitHub counts a skipped check as passed, and stg's
+    # rule asks for that name.
+    name: ${{ startsWith(github.head_ref, 'hotfix/') && 'Full check' || 'Not a hotfix' }}
+    if: startsWith(github.head_ref, 'hotfix/') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - name: Only stg or a hotfix
-        env:
-          FROM: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
-        run: |
-          case "$FROM" in
-            "$GITHUB_REPOSITORY:stg" | "$GITHUB_REPOSITORY:hotfix/"*) ;;
-            *) echo "::error::Only stg or a hotfix goes into main. Open the pull request into dev."; exit 1 ;;
-          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.head_ref != 'stg'
         with:
           persist-credentials: false
           fetch-depth: 0      # with the branches, for the next step
       - name: A hotfix brings nothing that waits in stg or dev
-        if: github.head_ref != 'stg'
         env:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -43,3 +40,27 @@ jobs:
             echo "::error::$((all - own)) of its commits are in stg or dev, not in main. Start the hotfix from main, or take stg to main."
             exit 1
           fi
+      - name: Scripts and Python files
+        run: tests/lint.sh
+      - name: Everything, in containers of Debian 13
+        run: tests/run.sh
+  order:
+    # main's rule asks for "Into main": from another branch, or a fork, it has another name.
+    name: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'stg' || startsWith(github.head_ref, 'hotfix/')) && 'Into main' || 'Not from stg or a hotfix' }}
+    needs: full
+    # After a skipped or a failed one too: else it would be skipped, and say nothing
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Only stg, or a hotfix that passed the full check
+        env:
+          FROM: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
+          FULL: ${{ needs.full.result }}
+        run: |
+          case "$FROM" in
+            "$GITHUB_REPOSITORY:stg") ;;
+            "$GITHUB_REPOSITORY:hotfix/"*)
+              if [ "$FULL" != success ]; then echo "::error::The full check didn't pass: $FULL."; exit 1; fi ;;
+            *) echo "::error::Only stg or a hotfix goes into main. Open the pull request into dev."; exit 1 ;;
+          esac
