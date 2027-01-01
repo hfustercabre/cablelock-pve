@@ -18,8 +18,10 @@ step(){ awk -v name="- name: $2" 'index($0, name) { on = 1; next } on && /^     
 step release "From the right branch, and passed the full check" > /tmp/step
 # from WORKFLOW NAME BRANCH: may a pull request from there go in: yes or no
 from(){ step "$1" "$2" > /tmp/order; [ -s /tmp/order ] || { echo "no step"; return; }; FROM=$3 bash -e /tmp/order >/dev/null && echo yes || echo no; }
-is "into stg: only this repository's dev" "$(for b in o/r:dev o/r:main x/r:dev; do from full-check "Only dev goes into stg" $b; done | xargs)" "yes no no"
-is "into main: only this repository's stg" "$(for b in o/r:stg o/r:dev x/r:stg; do from into-main "Only stg goes into main" $b; done | xargs)" "yes no no"
+is "into stg: only this repository's dev, or a hotfix" "$(for b in o/r:dev o/r:hotfix/one o/r:main o/r:fix/one x/r:dev x/r:hotfix/one; do from full-check "Only dev or a hotfix" $b; done | xargs)" "yes yes no no no no"
+is "into main: only this repository's stg, or a hotfix" "$(for b in o/r:stg o/r:hotfix/one o/r:dev o/r:fix/one x/r:stg x/r:hotfix/one; do from into-main "Only stg or a hotfix" $b; done | xargs)" "yes yes no no no no"
+step full-check "A hotfix brings nothing of dev into stg" > /tmp/into-stg
+step into-main "A hotfix brings nothing that waits in stg or dev" > /tmp/into-main
 is "the workflow's step is found" "$(grep -c commit-checked.sh /tmp/step)" 1
 # GitHub's own patterns, where a + repeats and a dot is a dot: v1.0.0-rc1 starts nothing
 is "the tags that start a release: a version, or a pre-release with its number" "$(grep '^    tags:' .github/workflows/release.yml)" "    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-[a-z]+.[0-9]+']"
@@ -28,6 +30,16 @@ allowed(){ git checkout -q "$1"; GITHUB_REF_NAME=$2 bash -e /tmp/step >/tmp/o 2>
 git init -q /tmp/repository; cp -R tests /tmp/repository/; cd /tmp/repository || exit 1
 for c in in-main in-stg in-dev; do git add tests; git -c user.name=t -c user.email=t@example.org commit -q --allow-empty -m $c; git tag $c; done
 for b in main stg dev; do git update-ref refs/remotes/origin/$b in-$b; done
+# A hotfix begun from each branch, and main's joined with what waits in stg. brings WHERE BRANCH: yes when nothing else comes with it
+for b in main stg dev; do git checkout -q -b hotfix-$b in-$b; git -c user.name=t -c user.email=t@example.org commit -q --allow-empty -m hotfix; done
+git checkout -q -b joined in-stg; git -c user.name=t -c user.email=t@example.org merge -q --no-ff -m joined hotfix-main
+brings(){ HEAD=$(git rev-parse "$2") bash -e "/tmp/$1" > /tmp/o 2>&1 && echo yes || { grep -q '^::error::' /tmp/o && echo no || cat /tmp/o; }; }
+is "a hotfix into main: only one begun from main" "$(for b in main stg dev; do brings into-main hotfix-$b; done | xargs)" "yes no no"
+is "a hotfix into main: what stg took whole" "$(brings into-main in-stg)" yes
+is "a hotfix into stg: nothing of dev with it" "$(brings into-stg hotfix-main) $(brings into-stg hotfix-dev)" "yes no"
+git update-ref refs/remotes/origin/main hotfix-main
+is "main's hotfix back into stg, joined with what waits there" "$(brings into-stg joined)" yes
+git update-ref refs/remotes/origin/main in-main
 answer success
 is "a version: from main only" "$(allowed in-main v1.0.0) $(allowed in-stg v1.0.0) $(allowed in-dev v1.0.0)" "yes no no"
 is "a release candidate or another pre-release: from stg or main" "$(allowed in-stg v1.0.0-rc.1) $(allowed in-stg v1.0.0-beta.12) $(allowed in-main v1.0.0-rc.1) $(allowed in-dev v1.0.0-rc.1)" "yes yes yes no"

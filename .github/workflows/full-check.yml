@@ -1,10 +1,10 @@
 name: Full check
 
-# Everything, on the pull request from dev to stg. stg and then main are moved forward to that same commit,
-# and tests/commit-checked.sh asks for this check by its name, "Full check": before stg moves, and at a release.
+# Everything, once: on the pull request from dev to stg, and on a hotfix's to stg or main. stg and main are moved forward to that same
+# commit, and tests/commit-checked.sh asks for this check by its name, "Full check": before stg moves, and at a release.
 on:
   pull_request:
-    branches: [stg]
+    branches: [stg, main]
 
 # The token only reads the code.
 permissions:
@@ -17,22 +17,36 @@ concurrency:
 
 jobs:
   full:
-    # From another branch, or a fork, it has another name: only dev goes into stg.
-    name: ${{ github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'Full check' || 'Not from dev' }}
+    # From another branch, or a fork, it has another name: only dev or a hotfix goes into stg.
+    name: ${{ github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'hotfix/') || (github.head_ref == 'dev' && github.base_ref == 'stg')) && 'Full check' || 'Not from dev or a hotfix' }}
+    # From stg to main: the commit has passed already.
+    if: github.base_ref == 'stg' || startsWith(github.head_ref, 'hotfix/')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Only dev goes into stg
+      - name: Only dev or a hotfix
         env:
           FROM: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
         run: |
-          if [ "$FROM" != "$GITHUB_REPOSITORY:dev" ]; then
-            echo "::error::Only dev goes into stg. Open the pull request into dev."
-            exit 1
-          fi
+          case "$FROM" in
+            "$GITHUB_REPOSITORY:dev" | "$GITHUB_REPOSITORY:hotfix/"*) ;;
+            *) echo "::error::Only dev or a hotfix goes into stg. Open the pull request into dev."; exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0      # with the branches, for the next step
+      - name: A hotfix brings nothing of dev into stg
+        if: github.head_ref != 'dev' && github.base_ref == 'stg'
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          all="$(git rev-list --count "$HEAD" ^origin/main ^origin/stg)"
+          own="$(git rev-list --count "$HEAD" ^origin/main ^origin/stg ^origin/dev)"
+          if [ "$all" != "$own" ]; then
+            echo "::error::$((all - own)) of its commits are dev's work. Start the hotfix from main."
+            exit 1
+          fi
       - name: Scripts and Python files
         run: tests/lint.sh
       - name: Everything, in containers of Debian 13

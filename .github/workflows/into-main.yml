@@ -1,24 +1,45 @@
 name: Into main
 
-# No test: main takes the commit that passed the full check on its way from dev to stg.
+# No test: main takes the commit that passed the full check on its way to stg or, a hotfix's, on this pull request
+# (full-check.yml). main's rule asks for both names.
 on:
   pull_request:
     branches: [main]
 
-permissions: {}
+# The token only reads the code.
+permissions:
+  contents: read
 
 jobs:
   order:
-    # main's rule asks for "From stg into main": from another branch, or a fork, it has another name.
-    name: ${{ github.head_ref == 'stg' && github.event.pull_request.head.repo.full_name == github.repository && 'From stg into main' || 'Not from stg' }}
+    # main's rule asks for "Into main": from another branch, or a fork, it has another name.
+    name: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'stg' || startsWith(github.head_ref, 'hotfix/')) && 'Into main' || 'Not from stg or a hotfix' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Only stg goes into main
+      - name: Only stg or a hotfix
         env:
           FROM: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
         run: |
-          if [ "$FROM" != "$GITHUB_REPOSITORY:stg" ]; then
-            echo "::error::Only stg goes into main. Open the pull request into dev."
+          case "$FROM" in
+            "$GITHUB_REPOSITORY:stg" | "$GITHUB_REPOSITORY:hotfix/"*) ;;
+            *) echo "::error::Only stg or a hotfix goes into main. Open the pull request into dev."; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.head_ref != 'stg'
+        with:
+          persist-credentials: false
+          fetch-depth: 0      # with the branches, for the next step
+      - name: A hotfix brings nothing that waits in stg or dev
+        if: github.head_ref != 'stg'
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Moved to stg whole: main can take it without what stg got since.
+          if git merge-base --is-ancestor "$HEAD" origin/stg; then exit 0; fi
+          all="$(git rev-list --count "$HEAD" ^origin/main)"
+          own="$(git rev-list --count "$HEAD" ^origin/main ^origin/stg ^origin/dev)"
+          if [ "$all" != "$own" ]; then
+            echo "::error::$((all - own)) of its commits are in stg or dev, not in main. Start the hotfix from main, or take stg to main."
             exit 1
           fi
