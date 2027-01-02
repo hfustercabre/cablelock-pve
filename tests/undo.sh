@@ -66,6 +66,8 @@ two kvm box "$SSH"; rm /etc/cable-lock/keys/kvm; echo B > /etc/cable-lock/keys/b
 two box other; is "the same without a saved key: not that of the removed one, and it says so" "$(grep -c 'box has no saved key' <<<"$o") $(cat /etc/cable-lock/keys/box)" "1 "
 two kvm box "$SSH"; echo K > /etc/cable-lock/keys/kvm; echo B > /etc/cable-lock/keys/box
 KIND=certificate two box other; is "and with another kind of check: neither key" "$(grep -c 'box has no saved key' <<<"$o") $(grep -c 'still has the key' <<<"$o") $(cat /etc/cable-lock/keys/box)" "1 0 "
+two kvm box "$SSH"; echo K > /etc/cable-lock/keys/kvm; echo B > /etc/cable-lock/keys/box
+KIND=none two box other; is "and with only its MAC: neither, for when it gets a key check again" "$(grep -c 'rename kvm to box' <<<"$o") $(cat /etc/cable-lock/keys/box)" "1 "
 systemctl stop cable-lock; want $B; ask n; for _ in $(seq 50); do systemctl is-active -q cable-lock && break; sleep .1; done; is "stopped, then a change answered no: locked again, and systemd knows it" "$(state) $(systemctl is-active cable-lock)" "yes no active"
 is "on, when it is on already: refused" "$(cable-lock on 2>&1 </dev/null | grep -c 'already on') $(state)" "1 yes no"
 : > $SET; ask kill; s=$(state); sleep 3.7; is "the last cable unlocked, without a yes: open, then locked again" "$s, $(state)" "yes yes, yes no"

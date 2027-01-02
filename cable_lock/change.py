@@ -247,7 +247,7 @@ def _kept(s):
     """the saved keys of the devices that get another name: it can come from the settings file, where the key is not"""
     old = confirmed_or_none()
     was, now = settings.devices(old), settings.devices(s)
-    keys = {n: read(os.path.join(KEYS, o)) * (was[o][0]['check'] == now[n][0]['check']) for n, o in settings.same_devices(old, s).items() if now[n][0]['check'] != 'none'}
+    keys = {n: read(os.path.join(KEYS, o)) * (was[o][0]['check'] == now[n][0]['check']) for n, o in settings.same_devices(old, s).items()}
     return {n: k for n, k in keys.items() if k or read(os.path.join(KEYS, n))}      # an empty one over that of a removed device with the same name
 
 
