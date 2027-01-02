@@ -86,7 +86,7 @@ class Menu:
 
     def changes(self):
         r = settings.changes(self.base, self.s)
-        r += [f'{n}: new key' for n in self.new_keys() if n in settings.devices(self.base) and self.is_new(n)]
+        r += [f'{n}: new key' if self.keys[n] else f'{n}: no saved key' for n in self.new_keys() if n in settings.devices(self.base) and self.is_new(n)]
         return r + ['A new UniFi API key'] * bool(self.new_api())
 
     def new_api(self):
@@ -305,7 +305,7 @@ class Menu:
             return False
         self.ui.busy('Applying…')
         try:
-            waits = change.apply(settings.text(self.s), keys={n: k + '\n' for n, k in self.new_keys().items()}, api_key=self.new_api(), base=self.seen_in_use)
+            waits = change.apply(settings.text(self.s), keys={n: k and k + '\n' for n, k in self.new_keys().items()}, api_key=self.new_api(), base=self.seen_in_use)
         except change.Changed:
             self.moved()
             return self.apply()         # only turned on or off meanwhile: the list again, with what happens now
@@ -516,7 +516,7 @@ class Menu:
             elif at == 'rename':
                 new = self.ui.ask([f'Now: {name}'], 'Name', name, self.free_name(name))
                 if new and new != name:
-                    key = self.keys.pop(name, '') or (keys.saved(name) if d['check'] != 'none' else '')
+                    key = self.keys.pop(name) if name in self.keys else keys.saved(name) if d['check'] != 'none' else ''
 
                     def do(s, new=new):
                         x = s['cable'][c]
@@ -526,7 +526,7 @@ class Menu:
                                 v['behind'] = new
                     if self.set(do):
                         name = new
-                    if key:
+                    if key or keys.saved(name):     # an empty one over that of a removed device with the same name
                         self.keys[name] = key
             elif at == 'remove' and self.ui.yes(f'Remove {name}? It will be blocked on this cable.'):
                 def do(s):

@@ -45,10 +45,10 @@ def saved(name):
 
 def outdated(old, new):
     """devices that were changed by hand, and whose saved key is still the one from before"""
-    before, same = settings.devices(old), settings.same_devices(old, new)
+    before, renamed = settings.devices(old), settings.same_devices(old, new)        # a renamed one brings its own key, or none
     # With UniFi the saved key is UniFi's own, whatever the device
-    return [n for n, (d, _, _) in settings.devices(new).items() for o in [same.get(n, n)] if d['check'] != 'none' and o in before and saved(n)
-            and (before[o][0]['check'] != d['check'] or (before[o][0]['mac'] != d['mac'] and d['check'] != 'unifi'))]
+    return [n for n, (d, _, _) in settings.devices(new).items() if n not in renamed and d['check'] != 'none' and n in before and saved(n)
+            and (before[n][0]['check'] != d['check'] or (before[n][0]['mac'] != d['mac'] and d['check'] != 'unifi'))]
 
 
 def api_key():

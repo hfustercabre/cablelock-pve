@@ -445,7 +445,6 @@ try:
     k = keys.show('ssh', f'127.0.0.1:{P["ssh"]}')
     ok('a device with only an RSA key', ' ssh-rsa ' in k and keys.by_ssh(f'127.0.0.1:{P["ssh"]}', k) == '' and keys.by_ssh(f'127.0.0.1:{P["ssh"]}', old) in ('wrong key', 'no key'))
     sshd('a')
-    keys.learn(AP)
     old, keys.LONGEST = keys.saved(AP), 3
     open_door('sleep 20')
     o = out(keys.learn, AP)

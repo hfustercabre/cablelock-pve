@@ -70,7 +70,7 @@ An update keeps your settings and doesn't count down: the new version's rules lo
 - The key check proves that the real device still answers, not that it is alone on the cable. Nobody notices a copied MAC while the real device stays connected behind the stranger's machine or, with UniFi, anywhere else. Nor one that is unplugged before each check.
 - The cables are open for a moment when the machine starts and shuts down. They also stay open if the rules can't load: then you get an email. They are also open for a moment when Debian's `nftables` service starts, reloads or stops, as it empties all rules. If you empty them yourself (`nft flush ruleset`), run `systemctl reload-or-restart cable-lock`.
 - It drops frames with two VLAN tags (QinQ), also from known devices.
-- A device needs a fixed IPv4 address, or a name, for its key check. If it no longer answers there, you get an email.
+- A device needs a fixed IPv4 address, or a name, for its key check. If it is on its cable but no longer answers there, you get an email.
 - The key check is for devices that are always on. One that sleeps can give false warnings: use "MAC only" for it.
 - A device that renews its certificate by itself gives an email at each renewal: use its SSH key instead, or "MAC only".
 - Bonds and Open vSwitch are not supported.

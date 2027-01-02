@@ -65,6 +65,8 @@ two box other; is "renamed by hand to the name of a removed device: its own key,
 two kvm box "$SSH"; rm /etc/cable-lock/keys/kvm; echo B > /etc/cable-lock/keys/box
 two box other; is "the same without a saved key: not that of the removed one, and it says so" "$(grep -c 'box has no saved key' <<<"$o") $(cat /etc/cable-lock/keys/box)" "1 "
 two kvm box "$SSH"; echo K > /etc/cable-lock/keys/kvm; echo B > /etc/cable-lock/keys/box
+cp $SET /tmp/before; KIND=certificate two box other >/dev/null; cp $SET /tmp/after; cp /tmp/before $SET; cable-lock apply <<<y >/dev/null; echo K > /etc/cable-lock/keys/kvm; echo B > /etc/cable-lock/keys/box
+is "before it is applied, nobody is said to keep a key" "$(py "from cable_lock import keys, settings; print(keys.outdated(change.confirmed(), settings.parse(open('/tmp/after').read())))")" "[]"
 KIND=certificate two box other; is "and with another kind of check: neither key" "$(grep -c 'box has no saved key' <<<"$o") $(grep -c 'still has the key' <<<"$o") $(cat /etc/cable-lock/keys/box)" "1 0 "
 two kvm box "$SSH"; echo K > /etc/cable-lock/keys/kvm; echo B > /etc/cable-lock/keys/box
 KIND=none two box other; is "and with only its MAC: neither, for when it gets a key check again" "$(grep -c 'rename kvm to box' <<<"$o") $(cat /etc/cable-lock/keys/box)" "1 "
