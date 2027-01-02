@@ -9,6 +9,7 @@ echo 'pve-manager/8.4.1/x' > /etc/pretend-version; get /tmp/v1/cable-lock.deb; i
 echo 'pve-manager/9.3.1/x' > /etc/pretend-version; get /tmp/v1/cable-lock.deb; is "installed, and says what to do next" "$? $(tr -d '\r' < /tmp/apt | grep -c '^Run cable-lock to set it up.$')" "0 1"
 is "installing locks nothing" "$(passes nic1 1 $X 0) $(nft list ruleset | wc -l)" "yes 0"
 is "on at every start" "$(systemctl is-enabled cable-lock.service cable-lock-check.timer | xargs) $(systemctl is-active cable-lock-check.timer)" "enabled enabled active"
+is "starts after Debian's own service for nftables, which empties all rules" "$(systemctl show cable-lock.service -p After --value | tr ' ' '\n' | grep -cx nftables.service)" 1
 is "it checks again before a bridge forgets a device, which is after 5 minutes" "$(systemctl show cable-lock-check.timer -p TimersMonotonic | grep -o 'OnUnitActiveUSec=[^ ]*') $(systemctl show cable-lock-check.timer -p AccuracyUSec --value)" "OnUnitActiveUSec=4min 1s"
 is "no failed units" "$(systemctl --failed --no-legend | grep -c cable-lock)" 0
 printf '[cable.one]\nport = "nic1"\n[cable.one.device.it]\nmac = "%s"\n' $K > $SET

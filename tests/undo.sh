@@ -58,6 +58,13 @@ sed -i 's/device.it/device.that/' $SET; is "renamed without a saved key: no empt
 echo mine > /etc/cable-lock/keys/that; py "change.apply(change.read(change.CONFIRMED).replace('device.that', 'device.it'), keys={'it': 'other\n'})"; is "renamed, with a new key: the new one is saved" "$(ls /etc/cable-lock/keys) $(cat /etc/cable-lock/keys/it)" "it other"
 sed -i s/nic1/nic9/ $SET; ask y; s=$(grep -c nic9 /var/lib/cable-lock/confirmed.toml); sed -i s/nic9/nic1/ $SET; ask y; is "the port changed by hand, as when it got another name: the keys stay" "$s $(cat /etc/cable-lock/keys/it)" "1 other"
 o=$(echo n | cable-lock off); is "off, answered no: still locked" "$? $(grep -c 'Nothing changed' <<<"$o") $(state)" "1 1 yes no"
+two(){ printf '[cable.one]\nport = "nic1"\n[cable.one.device.%s]\nmac = "%s"\ncheck = "ssh"\naddress = "192.0.2.9:22"\n[cable.two]\nport = "nic9"\n[cable.two.device.%s]\nmac = "%s"\n%s' "$1" $A "$2" $B "$3" > $SET; o=$(cable-lock apply <<<y); }
+SSH=$'check = "ssh"\naddress = "192.0.2.8:22"\n'
+two kvm box "$SSH"; echo K > /etc/cable-lock/keys/kvm; echo B > /etc/cable-lock/keys/box
+two box other; is "renamed by hand to the name of a removed device: its own key, and no warning" "$(grep -c 'still has the key' <<<"$o") $(cat /etc/cable-lock/keys/box)" "0 K"
+two kvm box "$SSH"; rm /etc/cable-lock/keys/kvm; echo B > /etc/cable-lock/keys/box
+two box other; is "the same without a saved key: not that of the removed one, and it says so" "$(grep -c 'box has no saved key' <<<"$o") $(cat /etc/cable-lock/keys/box)" "1 "
+systemctl stop cable-lock; want $B; ask n; for _ in $(seq 50); do systemctl is-active -q cable-lock && break; sleep .1; done; is "stopped, then a change answered no: locked again, and systemd knows it" "$(state) $(systemctl is-active cable-lock)" "yes no active"
 is "on, when it is on already: refused" "$(cable-lock on 2>&1 </dev/null | grep -c 'already on') $(state)" "1 yes no"
 : > $SET; ask kill; s=$(state); sleep 3.7; is "the last cable unlocked, without a yes: open, then locked again" "$s, $(state)" "yes yes, yes no"
 ask y; sleep 3.7; is "and with a yes: open, and no rules left" "$(state) $(nft list tables | grep -c cable-lock)" "yes yes 0"

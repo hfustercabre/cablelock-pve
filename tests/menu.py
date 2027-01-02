@@ -420,6 +420,33 @@ def locked():
 
 def changes():
     """every other change"""
+    # The name of a removed device, given to another one: its key goes with it
+    locked()
+    t = Terminal()
+    t.see('right key')
+    t.press(ENTER)
+    t.go('sw ')
+    t.press(ENTER)
+    t.go('Remove')
+    t.press(ENTER)
+    t.see('Remove sw?')
+    t.press('y')
+    t.go('kvm ')
+    t.press(ENTER)
+    t.go('Rename')
+    t.press(ENTER)
+    t.type('sw')
+    t.see('Key      not applied')
+    t.press(ESC, LEFT)
+    t.apply()
+    t.press(ENTER)
+    t.see('Does everything still work?')
+    t.press('y')
+    t.see('all cables on')
+    ok('renamed to the name of a removed device: its key goes with it', sh('ls /etc/cable-lock/keys').split() == ['sw'] and read('/etc/cable-lock/keys/sw').startswith('192.0.2.20 ssh-ed25519'))
+    t.press('q')
+    t.ended()
+    os.remove('/etc/cable-lock/keys/sw')
     locked()
     t = Terminal()
 

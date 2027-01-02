@@ -113,6 +113,7 @@ ok('a new device: said what it is behind', 'switch: add laptop, 02:00:00:00:00:3
 one = settings.parse(GOOD.split('[cable.nas]')[0].replace('behind = "sw-main"\n', ''))
 two = settings.parse('[cable.switch]\nport = "nic1"\n[cable.switch.device.kvm]\nmac = "02:00:00:00:00:30"\n')
 ok('a device with the MAC of one that is gone, under a name that was there: not that one renamed', settings.same_devices(one, two) == {} and settings.same_devices(one, settings.parse(settings.text(two).replace('.kvm', '.box'))) == {'box': 'laptop'})
+ok('nor one that is on another port now', settings.same_devices(one, settings.parse(settings.text(two).replace('.kvm', '.box').replace('nic1', 'nic3'))) == {})
 ok('a new device: said how it is checked', 'switch: add kvm, 02:00:00:00:00:20, untagged, check ssh at 192.0.2.20:22' in settings.changes({'cable': {}}, s))
 ok('no changes, nothing said', settings.changes(s, s) == [])
 print(f'RESULT {good} of {good + bad}')

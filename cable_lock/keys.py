@@ -45,10 +45,10 @@ def saved(name):
 
 def outdated(old, new):
     """devices that were changed by hand, and whose saved key is still the one from before"""
-    before = settings.devices(old)
+    before, same = settings.devices(old), settings.same_devices(old, new)
     # With UniFi the saved key is UniFi's own, whatever the device
-    return [n for n, (d, _, _) in settings.devices(new).items() if d['check'] != 'none' and n in before and saved(n)
-            and (before[n][0]['check'] != d['check'] or (before[n][0]['mac'] != d['mac'] and d['check'] != 'unifi'))]
+    return [n for n, (d, _, _) in settings.devices(new).items() for o in [same.get(n, n)] if d['check'] != 'none' and o in before and saved(n)
+            and (before[o][0]['check'] != d['check'] or (before[o][0]['mac'] != d['mac'] and d['check'] != 'unifi'))]
 
 
 def api_key():
@@ -186,7 +186,7 @@ def ask(device, key, api=''):
 class Unproven(OSError):
     """It shows an SSH key, but ssh can't confirm that the key is its own."""
     def __str__(self):
-        return "ssh can't confirm its key: try again. If too old: its certificate, or MAC only"
+        return "ssh can't confirm its key: try again. SSH too old? Use certificate or MAC only"
 
 
 def proven(how, address):
@@ -445,11 +445,11 @@ def status():
         n = d.get(c)
         print(f"{c:<24} {x['port']:<15} " + ('?' if c not in d else ('off' if rules.there(x['port']) else 'off: the port is missing') if n is None else f'on, {n} dropped'))
         for m, v in x['device'].items():
-            print(f"  {m:<22} {v['mac']:<15} " + ('only its MAC is checked' if v['check'] == 'none' else 'its key is saved with your yes' if m in new else say(r[m]) if m in r else 'not checked'))
+            print(f"  {m:<22} {v['mac']:<15} " + ('only its MAC is checked' if v['check'] == 'none' else 'its key is saved with your yes' if new.get(m) else say(r[m]) if m in r else 'not checked'))
 
 
 def learn(*names):
-    """Accepts the key that these devices show now. 1 if the one of any was not saved."""
+    """Accepts the key that these devices show now. 1 if any of their keys was not saved."""
     all_, bad = settings.devices(change.confirmed()), 0
     for n in names:
         if n not in all_:

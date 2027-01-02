@@ -171,6 +171,12 @@ def _forget():
     subprocess.run(['systemctl', 'stop', UNIT], capture_output=True, timeout=30)
 
 
+def _started():
+    """After a failed start, or if it was stopped, systemd has to know that there are rules again: Debian's nftables.service puts them back only then"""
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        rules.run('systemctl', '--no-block', 'start', 'cable-lock.service')
+
+
 def _save(p):
     """what a yes, or a change that needs none, leaves on the disk. The confirmed copy last: until then a restart loads the earlier one"""
     for n, k in p['keys'].items():
@@ -188,9 +194,7 @@ def _save(p):
             remove(os.path.join(KEYS, n))
     if not settings.with_unifi(names):
         remove(API_KEY)
-    # After a failed start, or one that was stopped, systemd has to know that there are rules again: Debian's nftables.service puts them back only then
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        rules.run('systemctl', '--no-block', 'start', 'cable-lock.service')
+    _started()
 
 
 def _apply(p, waits):
@@ -232,6 +236,7 @@ def _earlier():
     """Back to what is confirmed. If even that can't be loaded, everything is left open: nobody said yes to the rules in use. Returns what to tell the user."""
     try:
         _load()
+        _started()
         return after_undo()
     except (OSError, settings.Wrong, subprocess.SubprocessError) as x:
         rules.unload()
@@ -243,7 +248,7 @@ def _kept(s):
     old = confirmed_or_none()
     was, now = settings.devices(old), settings.devices(s)
     keys = {n: read(os.path.join(KEYS, o)) for n, o in settings.same_devices(old, s).items() if was[o][0]['check'] == now[n][0]['check'] != 'none'}
-    return {n: k for n, k in keys.items() if k}
+    return {n: k for n, k in keys.items() if k or read(os.path.join(KEYS, n))}      # an empty one over that of a removed device with the same name
 
 
 def apply(text, write_file=True, keys=None, api_key='', base=None):
