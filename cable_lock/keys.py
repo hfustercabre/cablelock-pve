@@ -120,7 +120,7 @@ def by_ssh(address, key):
         os.fchmod(f.fileno(), 0o644)
         code, said = cut('ssh', '-F', '/dev/null', '-n', '-T', '-p', port, '-o', 'BatchMode=yes', '-o', 'PreferredAuthentications=none', '-o', 'StrictHostKeyChecking=yes',
                          '-o', 'UpdateHostKeys=no', '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UserKnownHostsFile=' + f.name,
-                         '-o', 'HostKeyAlias=' + key.split()[0].lower(),       # the address it was saved with: it may have another one now
+                         '-o', 'HostKeyAlias=' + key.split()[0],       # the address it was saved with: it may have another one now
                          '-o', f'ConnectTimeout={WAIT}', '-o', 'LogLevel=ERROR', who, 'exit')
     if code == 0 or re.fullmatch(re.escape(who) + r': Permission denied \([a-z,-]*\)\.\s*', said):
         return ''       # this line and nothing else: an impostor can send a text with a line like it
@@ -186,7 +186,7 @@ def ask(device, key, api=''):
 class Unproven(OSError):
     """It shows an SSH key, but ssh can't confirm that the key is its own."""
     def __str__(self):
-        return "ssh can't confirm its key, maybe too old: use its certificate or only its MAC"
+        return "ssh can't confirm its key: try again. If too old: its certificate, or MAC only"
 
 
 def proven(how, address):
@@ -284,7 +284,7 @@ def letter(s, n, why):
     """the subject and the text"""
     host, brief = socket.gethostname(), why.split(' (')[0]
     if n == SELF and level(why) == 2:
-        return f'{brief[0].upper()}{brief[1:]}', (f"Any device works on every cable: {why.split(': ', 1)[1]}, so the rules didn't load.\n"
+        return f'{brief[0].upper()}{brief[1:]}', (f"Any device works on every cable: the rules didn't load, as the saved copy of the settings can't be read {why[why.index('('):]}.\n"
             f'On {host}, run cable-lock and choose Apply: it writes the saved copy of the settings again.\n')
     if n == SELF:
         return f"cable-lock can't check the devices: {brief}", f'No device on the locked cables is being checked: {why}.\nOn {host}: cable-lock status\n'
@@ -298,7 +298,7 @@ def letter(s, n, why):
     learn = f'cable-lock learn {n}'
     if api_refused(why):
         return f"{n} can't be checked: {brief}", (f"{why}: it doesn't accept the API key.\nMake a new API key in UniFi, in Integrations. Then on {host}, run cable-lock, go to {n}, "
-            'choose Change how it is checked, and UniFi.\n')
+            'choose Change how it is checked, then UniFi, and Apply.\n')
     if why.startswith('UniFi'):
         return f"{n} can't be checked: {brief}", f'{why}.\nIf you reinstalled UniFi, on {host}: {learn}\n'
     if why == NO_API_KEY:
@@ -322,7 +322,7 @@ Time     {time.strftime('%Y-%m-%d %H:%M')}
 Look at the cable. If it was you:
 - Reset: {'adopt it again in UniFi' if unifi else f'on {host}, {learn}'}
 - Replaced: run cable-lock on {host}, go to {n} and choose Replace it
-''' + f'- New address: the same, and choose Change how it is checked\n' * why.startswith(('no answer', 'no key'))
+''' + f'- New address: run cable-lock on {host}, go to {n} and choose Change how it is checked\n' * why.startswith(('no answer', 'no key'))
 
 
 def mail(subject, body):
@@ -429,6 +429,7 @@ def status():
         raise change.Refused(f'the saved copy of the settings is damaged, use cable-lock apply to write it again: {x}') from None
     if change.edited():
         print(f'{settings.FILE} has changes that are not in use: cable-lock apply')
+    p = p and not p.get('loading') and p
     if p:       # its rules are in use already
         s = settings.parse(p['text'])
     if change.is_off() and not p or not s['cable']:
@@ -444,11 +445,11 @@ def status():
         n = d.get(c)
         print(f"{c:<24} {x['port']:<15} " + ('?' if c not in d else ('off' if rules.there(x['port']) else 'off: the port is missing') if n is None else f'on, {n} dropped'))
         for m, v in x['device'].items():
-            print(f"  {m:<22} {v['mac']:<15} " + ('only its MAC is checked' if v['check'] == 'none' else 'its new key is saved with your yes' if m in new else say(r[m]) if m in r else 'not checked'))
+            print(f"  {m:<22} {v['mac']:<15} " + ('only its MAC is checked' if v['check'] == 'none' else 'its key is saved with your yes' if m in new else say(r[m]) if m in r else 'not checked'))
 
 
 def learn(*names):
-    """Accepts the key that these devices show now. 1 if one of them shows none."""
+    """Accepts the key that these devices show now. 1 if the one of any was not saved."""
     all_, bad = settings.devices(change.confirmed()), 0
     for n in names:
         if n not in all_:

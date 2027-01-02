@@ -188,6 +188,9 @@ def _save(p):
             remove(os.path.join(KEYS, n))
     if not settings.with_unifi(names):
         remove(API_KEY)
+    # After a failed start, or one that was stopped, systemd has to know that there are rules again: Debian's nftables.service puts them back only then
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        rules.run('systemctl', '--no-block', 'start', 'cable-lock.service')
 
 
 def _apply(p, waits):

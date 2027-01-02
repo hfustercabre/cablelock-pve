@@ -360,7 +360,7 @@ class Menu:
         while True:
             rows = head + [Row(('SSH key' if how == 'ssh' else 'Certificate') + f' at {a}', (how, a, k)) for how, a, k in found if k]
             rows += [Row(f'SSH at {a}: {keys.Unproven()}', colour='yellow') for _, a, k in found if not k]
-            rows += [Row('Nothing answered at ' + host)] * bool(host and not found)
+            rows += [Row('Nothing answered at ' + host)] * bool(host and not found) + [Row("Only its IPv6 address is known, which can't be asked.")] * (not host and ':' in ip)
             rows += [Row('Ask at another address', 'ask'), Row('UniFi says if it is online (only for UniFi devices)', 'unifi'), Row('No key: only its MAC is checked', 'none'), Row(),
                      Row('An email warns when the key is another one. With only the MAC, a copy of it is not noticed.')]
             p, x = self.ui.pick(rows)
@@ -419,7 +419,7 @@ class Menu:
             why = keys.by_unifi(a, k, mac, api)
             if not why:
                 return 'unifi', a, k
-            self.ui.say('It didn\'t work:', why, colour='red')
+            self.ui.say('It didn\'t work:', why, *["UniFi doesn't accept this API key."] * keys.api_refused(why), colour='red')
             if not keys.api_refused(why):
                 return None
             self.api, self.refused_api = '', True       # so it asks for another one
@@ -612,7 +612,7 @@ class Menu:
         def rows():
             ports = dict(sorted((self.watch.ports or network.ports()).items()))
             chosen[:] = [p for p in chosen if p in ports and not ports[p]['why']]
-            r = [Row('Which ports do you want to lock?', colour='bold'), Row('Only the devices that you choose will work on them.'), Row('To find a port, unplug its cable and watch this list.'), Row()]
+            r = [Row('Which ports do you want to lock?', colour='bold'), Row('Only the devices that you choose will work on them.'), Row('To find a port, unplug its cable, but not your own.'), Row()]
             for p, x in ports.items():
                 n = len(heard.get(p, {}))
                 if x['why']:

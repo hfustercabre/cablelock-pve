@@ -227,7 +227,7 @@ def same_devices(old, new):
 
 
 def checked(v):
-    return f"check {v['check']}" + (f" at {v['address']}" if v['check'] != 'none' else '')
+    return f"check {v['check']} at {v['address']}" if v['check'] != 'none' else 'MAC only'
 
 
 def changes(old, new):
@@ -254,7 +254,7 @@ def changes(old, new):
                     was = gone.pop(same)
                     r.append(f'{c}: rename {same} to {d}')
                 else:
-                    r.append(f"{c}: add {d}, {v['mac']}, " + ', '.join([*map(vlan, v['vlans']), checked(v) if v['check'] != 'none' else 'MAC only']))
+                    r.append(f"{c}: add {d}, {v['mac']}, " + ', '.join([*map(vlan, v['vlans']), checked(v), *(f'behind {b}' for b in [v.get('behind')] if b)]))
                     continue
             if was['mac'] != v['mac']:
                 r.append(f"{d}: MAC {was['mac']} to {v['mac']}")

@@ -1,5 +1,6 @@
 [Unit]
 Description=Only the known devices on the locked cables
+# nftables.service is Debian's own, which empties all rules: see its drop-in
 After=networking.service nftables.service
 # On before the VMs start, off after they stop. Only an order: they start even if the rules fail
 Before=pve-guests.service

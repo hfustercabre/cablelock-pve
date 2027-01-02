@@ -46,7 +46,7 @@ The checksum catches a damaged download, not somebody who takes over the GitHub 
 
 Installing locks nothing. Run `cable-lock`, and it asks which ports to lock, which devices belong on each, who may use each VLAN and how to check each device's key.
 
-A port is known by its name, such as `eno1`, and an update of Proxmox can change those names. Before you lock one, you can fix them with Proxmox's own `pve-network-interface-pinning`. If a name changes later, unlock that cable and lock it again.
+A port is known by its name, such as `eno1`, and an update of Proxmox can change those names. Proxmox's own `pve-network-interface-pinning` gives them names that stay: use it, and restart, before you lock. If a name changes later, unlock that cable and lock it again, or change its `port` in the settings file, which keeps its devices and their keys.
 
 ## You can't lock yourself out by accident
 
@@ -57,7 +57,7 @@ An update keeps your settings and doesn't count down: the new version's rules lo
 ## What it does
 
 - **On a locked cable** a device passes on its own VLANs, and anyone on the VLANs that you open, such as a guest network. Everything else is dropped as it comes in. Ports that you don't lock stay as they are.
-- **Every 4 minutes** it asks each device for its SSH key or its certificate and compares it with the saved one. Some UniFi devices, such as small switches, show neither: for those, UniFi is asked whether they are online. Where an SSH key answers, prefer it. Asking UniFi needs a UniFi console or UniFi OS Server, and an API key that you make there and give in the menu. It is saved for `root` only.
+- **Every 4 minutes** it asks each device for its SSH key or its certificate and compares it with the saved one. If a device shows an SSH key, choose that one. Some UniFi devices, such as small switches, show neither: for those, UniFi is asked whether they are online. Asking UniFi needs a UniFi console or UniFi OS Server, and an API key that you make there and give in the menu. It is saved for `root` only.
 - **An email** goes to `root`, through the notifications of Proxmox, after 4 failed checks, and again each day while it keeps failing. Nothing is blocked because of a key. Send the test email from the menu once, to see that it arrives and not as spam.
 - **Grafana:** if Debian's package `prometheus-node-exporter` is installed, the results are written for it. The dashboard is `/usr/share/doc/cable-lock/grafana.json`; its panel Rules also needs the systemd collector of `node_exporter`.
 
@@ -68,9 +68,9 @@ An update keeps your settings and doesn't count down: the new version's rules lo
 - A copied MAC is never blocked. The key check emails you about it, up to about 16 minutes later, or 22 after the machine starts. With "MAC only" nothing notices it.
 - No email comes when a stranger is blocked, nor when a device is only unplugged. The menu and Grafana show how much was dropped.
 - The key check proves that the real device still answers, not that it is alone on the cable. Nobody notices a copied MAC while the real device stays connected behind the stranger's machine or, with UniFi, anywhere else. Nor one that is unplugged before each check.
-- The cables are open for a moment when the machine starts and shuts down. They also stay open if the rules can't load: then you get an email. The same moment comes when Debian's `nftables` service starts, reloads or stops, as it empties all rules. If you empty them yourself (`nft flush ruleset`), run `systemctl reload cable-lock`.
+- The cables are open for a moment when the machine starts and shuts down. They also stay open if the rules can't load: then you get an email. They are also open for a moment when Debian's `nftables` service starts, reloads or stops, as it empties all rules. If you empty them yourself (`nft flush ruleset`), run `systemctl reload-or-restart cable-lock`.
 - It drops frames with two VLAN tags (QinQ), also from known devices.
-- A device needs a fixed IPv4 address, or a name, for its key check. If the address changes, you get an email.
+- A device needs a fixed IPv4 address, or a name, for its key check. If it no longer answers there, you get an email.
 - The key check is for devices that are always on. One that sleeps can give false warnings: use "MAC only" for it.
 - A device that renews its certificate by itself gives an email at each renewal: use its SSH key instead, or "MAC only".
 - Bonds and Open vSwitch are not supported.

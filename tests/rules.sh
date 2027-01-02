@@ -137,10 +137,13 @@ is "status names the missing port" "$(says | grep -c '^gone nic9 off: the port i
 mkdir /tmp/old; printf '#!/bin/sh\nt=$(cat); case "$t" in *nic9*) exit 1 ;; esac\nprintf "%%s\\n" "$t" | /usr/sbin/nft "$@"\n' > /tmp/old/nft; chmod +x /tmp/old/nft; nft delete table netdev cable-lock; s=$(passes nic1 1 $X 0)
 PATH=/tmp/old:$PATH cable-lock load; is "missing port, on a kernel that refuses it: the others are locked all the same" "$s $(passes nic1 1 $X 0) $(passes nic1 1 $PC 0) $(nft list table netdev cable-lock | grep -c nic9)" "yes no yes 0"
 # Debian's own service for nftables empties everything that nft has, also cable-lock's rules. A little later they are back: no matter how it was done, and only if they were there
-r=; for how in start reload restart stop; do systemctl $how nftables; sleep 1; r+="$(nft list table inet filter 2>/dev/null | grep -c 'chain input') $(passes nic1 1 $X 0) $(passes nic1 1 $PC 0), "; done
+settled(){ for _ in $(seq 100); do systemctl list-jobs | grep -q cable-lock || return 0; sleep .1; done; }
+r=; for how in start reload restart stop; do systemctl $how nftables; settled; r+="$(nft list table inet filter 2>/dev/null | grep -c 'chain input') $(passes nic1 1 $X 0) $(passes nic1 1 $PC 0), "; done
 is "Debian's nftables service started, reloaded, restarted and stopped: a stranger is dropped after each" "$r" "1 no yes, 1 no yes, 1 no yes, 0 no yes, "
-systemctl stop cable-lock; systemctl start nftables; sleep 1; s=$(systemctl is-active cable-lock); systemctl stop nftables; sleep 1
+systemctl stop cable-lock; systemctl start nftables; settled; s=$(systemctl is-active cable-lock); systemctl stop nftables; settled
 is "the same with cable-lock stopped on purpose: it stays stopped" "$s $(systemctl is-active cable-lock) $(passes nic1 1 $X 0)" "inactive inactive yes"; systemctl start cable-lock
+cp /var/lib/cable-lock/confirmed.toml $SET; echo broken > /var/lib/cable-lock/confirmed.toml; systemctl restart cable-lock 2>/dev/null; s=$(systemctl is-active cable-lock); python3 tests/terminal.py y; settled
+systemctl start nftables; settled; is "a start that failed, put right by applying: then a stranger is dropped after it too" "$s $(passes nic1 1 $X 0) $(passes nic1 1 $PC 0)" "failed no yes"; systemctl stop nftables; settled
 # the program as systemd removes the rules
 systemctl stop cable-lock; is "the service stopped: open" "$(passes nic1 1 $X 0)" yes
 systemctl start cable-lock; is "and started: locked" "$(passes nic1 1 $X 0)" no
