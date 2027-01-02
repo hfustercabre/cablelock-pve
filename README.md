@@ -1,10 +1,21 @@
-<p align="center"><img src=".github/logo.svg" alt="" width="128"></p>
+<h1 align="center">
+  <img src=".github/logo.svg" alt="" width="96" height="96">
+  <br>CableLock PVE
+</h1>
+<p align="center"><strong>Each network cable of your Proxmox machine lets in only its own devices.</strong></p>
+<p align="center">
+  <a href="https://github.com/hfustercabre/cablelock-pve/releases/latest"><img src="https://img.shields.io/github/v/release/hfustercabre/cablelock-pve" alt="Latest release"></a>
+  <a href="https://github.com/hfustercabre/cablelock-pve/releases"><img src="https://img.shields.io/github/downloads/hfustercabre/cablelock-pve/total" alt="Downloads"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/Proxmox%20VE-9-blue" alt="For Proxmox VE 9"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/hfustercabre/cablelock-pve" alt="License"></a>
+</p>
+<p align="center">
+  <a href="https://buymeacoffee.com/hfustercabre"><img src=".github/images/buy-me-a-coffee.svg" alt="Buy me a coffee" height="32"></a>
+</p>
 
-<h1 align="center">CableLock PVE</h1>
+## What is CableLock PVE?
 
-<p align="center"><b>Each network cable lets in only its own devices</b><br>For Proxmox Virtual Environment</p>
-
-For Proxmox Virtual Environment: each network cable of the machine lets in only the devices that you choose. If somebody unplugs your NAS and connects a laptop there, the laptop gets nothing. An email warns when a device no longer shows its own key: a MAC address can be copied, a key can't.
+If somebody unplugs your NAS and connects a laptop there, the laptop gets nothing. You choose which devices may use each cable of the machine, and an email warns you when one no longer shows its own key: a MAC address can be copied, a key can't.
 
 ```
  CableLock PVE                                                  ● all cables on
@@ -24,6 +35,28 @@ For Proxmox Virtual Environment: each network cable of the machine lets in only 
                          │ Unlock this cable
 ```
 
+- **Cable by cable:** each one lets in the devices you chose, on their own VLANs. The ports you don't lock stay as they are.
+- **Checks who it is:** every 4 minutes it compares the devices' SSH keys or certificates with the saved ones.
+- **Tells you:** an email when a device fails its checks, and a Grafana dashboard if you use it.
+- **Hard to lock yourself out:** new rules undo themselves after 2 minutes unless you say that everything still works.
+- **Leaves the rest alone:** it never changes Proxmox's network, its firewall or your switches.
+
+> [!IMPORTANT]
+> If you ever can't reach the machine over the network, use its screen and keyboard: `cable-lock off` unlocks everything.
+
+## Contents
+
+- [Install](#install)
+- [You can't lock yourself out by accident](#you-cant-lock-yourself-out-by-accident)
+- [What it does](#what-it-does)
+- [What it doesn't do](#what-it-doesnt-do)
+- [Commands](#commands)
+- [The settings file](#the-settings-file)
+- [Support CableLock PVE](#support-cablelock-pve)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
+
 ## Install
 
 It needs Proxmox VE 9; it was tried on 9.3. In the Shell of the machine:
@@ -32,7 +65,10 @@ It needs Proxmox VE 9; it was tried on 9.3. In the Shell of the machine:
 bash -c "$(curl -fsSL https://github.com/hfustercabre/cablelock-pve/releases/latest/download/install.sh)"
 ```
 
-[install.sh](install.sh) is short: it downloads the latest package, compares its checksum and installs it with `apt`. The same line updates it. Without the script:
+[install.sh](install.sh) is short: it downloads the latest package, compares its checksum and installs it with `apt`. The same line updates it.
+
+<details>
+<summary>Without the script</summary>
 
 ```bash
 cd /root && curl -fsSL --remote-name-all https://github.com/hfustercabre/cablelock-pve/releases/latest/download/cable-lock.deb{,.sha256} && sha256sum -c cable-lock.deb.sha256
@@ -41,6 +77,14 @@ cd /root && curl -fsSL --remote-name-all https://github.com/hfustercabre/cablelo
 ```bash
 apt install /root/cable-lock.deb
 ```
+
+From the version after 0.2.1 on, GitHub's own tool, [`gh`](https://cli.github.com), tells on any computer whether a package you downloaded was built here, from this code:
+
+```bash
+gh attestation verify cable-lock.deb -R hfustercabre/cablelock-pve
+```
+
+</details>
 
 The checksum catches a damaged download, not somebody who takes over the GitHub account.
 
@@ -89,8 +133,6 @@ An update keeps your settings and doesn't count down: the new version's rules lo
 
 `apt remove cable-lock` unlocks everything and keeps your settings. Installed again, it stays off until `cable-lock on`. `apt purge cable-lock` deletes them too.
 
-If you can't reach the machine over the network, use its screen and keyboard: `cable-lock off`.
-
 ## The settings file
 
 ```toml
@@ -119,11 +161,23 @@ check = "none"
 
 The menu writes this file again when it saves, so comments added by hand are lost.
 
-## Tests
+## Support CableLock PVE
 
-`tests/run.sh` runs everything in containers of Debian 13, with pretend cables. It needs Docker. The containers are privileged: run it on your own computer, not on a server.
+CableLock PVE is free. If it helps you and you'd like to say thanks, you can buy me a coffee.
 
-## Licence
+<p align="center">
+  <a href="https://buymeacoffee.com/hfustercabre"><img src=".github/images/buy-me-a-coffee.svg" alt="Buy me a coffee" height="32"></a>
+</p>
+
+## Contributing
+
+Ideas, reports and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how, and how to run the tests.
+
+## Security
+
+Report a security problem privately, as [SECURITY.md](SECURITY.md) says, not in an issue.
+
+## License
 
 Copyright (C) 2026 Héctor Fuster Cabré. [GNU General Public License, version 3](LICENSE); 0.1.0 was MIT.
 

@@ -1,0 +1,45 @@
+name: Bug report
+description: Something doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting it. Leave out passwords, keys, and any address or name you'd rather not share.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, and what CableLock PVE did.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "What `dpkg -s cable-lock` says after Version."
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Where it runs
+      description: "The version of Proxmox VE (`pveversion`) and, if it matters, the network card or the device."
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "What `cable-lock status` and `journalctl -b -u 'cable-lock*'` show. Take out your real addresses, MACs and names."
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: How often it happens, screenshots.
