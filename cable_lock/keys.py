@@ -111,7 +111,7 @@ def cut(*command):
 
 def by_ssh(address, key):
     """ssh checks the key before anything else. 'Permission denied' comes after it: nobody signs in."""
-    host, port = address.split(':')
+    host, port = address.lower().split(':')     # as ssh writes it in what it says
     who = 'key-check@' + host
     # Beside change.RUN, which only root can enter. ssh reads this file as nobody, and only root can change it
     with tempfile.NamedTemporaryFile('w', dir=os.path.dirname(change.RUN), prefix='cable-lock-known-') as f:
@@ -120,7 +120,7 @@ def by_ssh(address, key):
         os.fchmod(f.fileno(), 0o644)
         code, said = cut('ssh', '-F', '/dev/null', '-n', '-T', '-p', port, '-o', 'BatchMode=yes', '-o', 'PreferredAuthentications=none', '-o', 'StrictHostKeyChecking=yes',
                          '-o', 'UpdateHostKeys=no', '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UserKnownHostsFile=' + f.name,
-                         '-o', 'HostKeyAlias=' + key.split()[0],       # the address it was saved with: it may have another one now
+                         '-o', 'HostKeyAlias=' + key.split()[0].lower(),       # the address it was saved with: it may have another one now
                          '-o', f'ConnectTimeout={WAIT}', '-o', 'LogLevel=ERROR', who, 'exit')
     if code == 0 or re.fullmatch(re.escape(who) + r': Permission denied \([a-z,-]*\)\.\s*', said):
         return ''       # this line and nothing else: an impostor can send a text with a line like it
@@ -169,6 +169,10 @@ def by_unifi(address, key, mac, api):
         return f"UniFi can't be asked ({'it takes too long' if time.monotonic() >= end else short(x)})"
 
 
+def api_refused(why):
+    return 'answers 401' in why or 'answers 403' in why
+
+
 def ask(device, key, api=''):
     """'' if the device has this key, or what is wrong"""
     try:
@@ -177,6 +181,21 @@ def ask(device, key, api=''):
         return {'ssh': by_ssh, 'certificate': by_certificate}[device['check']](device['address'], key)
     except Exception as x:      # one device can't stop the check of the others
         return f'no answer ({short(x)})'
+
+
+class Unproven(OSError):
+    """It shows an SSH key, but ssh can't confirm that the key is its own."""
+    def __str__(self):
+        return "ssh can't confirm its key, maybe too old: use its certificate or only its MAC"
+
+
+def proven(how, address):
+    """what show() gives, if the check can confirm it later: saved without that, it would only give emails"""
+    key = show(how, address)
+    why = ask({'check': how, 'address': address}, key) if how == 'ssh' else ''      # a certificate is proved already
+    if why:
+        raise Unproven if why == 'no key' else OSError(why)
+    return key
 
 
 # Looking at everything
@@ -264,6 +283,9 @@ def write_numbers(s, r, d):
 def letter(s, n, why):
     """the subject and the text"""
     host, brief = socket.gethostname(), why.split(' (')[0]
+    if n == SELF and level(why) == 2:
+        return f'{brief[0].upper()}{brief[1:]}', (f"Any device works on every cable: {why.split(': ', 1)[1]}, so the rules didn't load.\n"
+            f'On {host}, run cable-lock and choose Apply: it writes the saved copy of the settings again.\n')
     if n == SELF:
         return f"cable-lock can't check the devices: {brief}", f'No device on the locked cables is being checked: {why}.\nOn {host}: cable-lock status\n'
     if n == RULES and level(why) == 1:
@@ -274,6 +296,9 @@ def letter(s, n, why):
             + f"If you didn't do it, on {host}: systemctl reload-or-restart cable-lock, then cable-lock status\n")
     d, _, port = settings.devices(s)[n]
     learn = f'cable-lock learn {n}'
+    if api_refused(why):
+        return f"{n} can't be checked: {brief}", (f"{why}: it doesn't accept the API key.\nMake a new API key in UniFi, in Integrations. Then on {host}, run cable-lock, go to {n}, "
+            'choose Change how it is checked, and UniFi.\n')
     if why.startswith('UniFi'):
         return f"{n} can't be checked: {brief}", f'{why}.\nIf you reinstalled UniFi, on {host}: {learn}\n'
     if why == NO_API_KEY:
@@ -297,7 +322,7 @@ Time     {time.strftime('%Y-%m-%d %H:%M')}
 Look at the cable. If it was you:
 - Reset: {'adopt it again in UniFi' if unifi else f'on {host}, {learn}'}
 - Replaced: run cable-lock on {host}, go to {n} and choose Replace it
-'''
+''' + f'- New address: the same, and choose Change how it is checked\n' * why.startswith(('no answer', 'no key'))
 
 
 def mail(subject, body):
@@ -344,7 +369,11 @@ def check():
         r = look(s)
         d, r[RULES] = locked(s)
     except settings.Wrong as x:
-        s, d, r = change.EMPTY, {}, {SELF: f"can't read the settings ({short(x)})"}
+        why = f"can't read the settings ({short(x)})"
+        with contextlib.suppress(*FAIL):        # since the last start of the machine there may be no rules either
+            if not change.is_off() and not rules.read()['chain']:
+                why = 'nothing is locked: ' + why
+        s, d, r = change.EMPTY, {}, {SELF: why}
     off = [c for c, n in d.items() if n is None]
     if not r[SELF]:
         for n in [n for n in st if n not in r]:
@@ -400,12 +429,12 @@ def status():
         raise change.Refused(f'the saved copy of the settings is damaged, use cable-lock apply to write it again: {x}') from None
     if change.edited():
         print(f'{settings.FILE} has changes that are not in use: cable-lock apply')
-    if change.is_off() or not s['cable']:
-        print('cable-lock is off' if change.is_off() else 'No cable is locked. Run cable-lock to set it up.')
-        return
-    if p:
+    if p:       # its rules are in use already
         s = settings.parse(p['text'])
-    r = look(s)
+    if change.is_off() and not p or not s['cable']:
+        print('No cable is locked' if p else 'cable-lock is off' if change.is_off() else 'No cable is locked. Run cable-lock to set it up.')
+        return
+    r, new = look(s), p.get('keys', {}) if p else {}
     d, why = locked(s)
     if why and not d:
         print(why)
@@ -415,7 +444,7 @@ def status():
         n = d.get(c)
         print(f"{c:<24} {x['port']:<15} " + ('?' if c not in d else ('off' if rules.there(x['port']) else 'off: the port is missing') if n is None else f'on, {n} dropped'))
         for m, v in x['device'].items():
-            print(f"  {m:<22} {v['mac']:<15} " + ('only its MAC is checked' if v['check'] == 'none' else say(r[m]) if m in r else 'not checked'))
+            print(f"  {m:<22} {v['mac']:<15} " + ('only its MAC is checked' if v['check'] == 'none' else 'its new key is saved with your yes' if m in new else say(r[m]) if m in r else 'not checked'))
 
 
 def learn(*names):
@@ -428,7 +457,7 @@ def learn(*names):
         if d['check'] == 'none':
             raise change.Refused(f'{n} has no key check')
         try:
-            key = show(d['check'], d['address'])
+            key = proven(d['check'], d['address'])
         except (OSError, http.client.HTTPException, subprocess.SubprocessError) as x:
             print(f'{n}: not saved: {x}')
             bad = 1

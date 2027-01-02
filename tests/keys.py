@@ -379,6 +379,11 @@ try:
     sshd('a')
     ok('the right SSH key again', look()[AP] == '')
     ok('the same device at another address, with the key saved before', keys.by_ssh(f'localhost:{P["ssh"]}', keys.saved(AP)) == '')
+    # A name with capitals: ssh writes it in small letters
+    with open('/etc/hosts', 'a') as f:
+        f.write('127.0.0.1 device.test\n')
+    capitals = f'Device.Test:{P["ssh"]}'
+    ok('an address written with capitals: the same key, as it was saved and as it is shown now', keys.by_ssh(capitals, keys.saved(AP)) == '' and keys.by_ssh(capitals, keys.show('ssh', capitals)) == '')
     # A device with the right key that somebody took over: it lets everybody in
     subprocess.run('useradd -M -s /bin/sh key-check; passwd -q -d key-check', shell=True, check=True)
     keys.LONGEST, address = 3, f'127.0.0.1:{P["ssh"]}'
@@ -439,6 +444,9 @@ try:
     sshd('rsa')
     k = keys.show('ssh', f'127.0.0.1:{P["ssh"]}')
     ok('a device with only an RSA key', ' ssh-rsa ' in k and keys.by_ssh(f'127.0.0.1:{P["ssh"]}', k) == '' and keys.by_ssh(f'127.0.0.1:{P["ssh"]}', old) in ('wrong key', 'no key'))
+    sshd('rsa', 'HostKeyAlgorithms ssh-rsa\n')
+    o = out(keys.learn, AP)
+    ok('learn: a key that the device can only prove in an old way, which ssh refuses, is not saved, and it says why', keys.show('ssh', f'127.0.0.1:{P["ssh"]}') == k and 'not saved' in o and 'too old' in o and keys.saved(AP) == old) or print(o)
     sshd('a')
     web('tls', 'b')
     ok('another certificate', look()[NAS] == 'wrong key')
@@ -496,6 +504,12 @@ try:
     ok('laptop without the switch, phone with the access point', r[SW] == 'not there, but laptop is' and r[AP] == '')
     on(AP, also=('phone',))
     ok('phone without the access point', look()[AP] == 'not there, but phone is')
+
+    # What an email says to do
+    def says(n, why):
+        return keys.letter(S, n, why)[1]
+    ok('UniFi refuses the API key: the email says to make another one', all('Make a new API key' in says(SW, f"UniFi can't be asked (it answers {x})") and 'learn' not in says(SW, f"UniFi can't be asked (it answers {x})") for x in (401, 403)) and 'learn' in says(SW, "UniFi can't be asked (its certificate is another one)"))
+    ok('no answer: it may have another address, and the email says where to change it', all(('New address' in says(AP, x)) == y for x, y in (('no answer (timed out)', True), ('no key', True), ('wrong key', False), ('not there, but phone is', False))))
 
     # When an email is sent
     on(AP, KVM, SW)
@@ -773,11 +787,30 @@ try:
     os.remove(change.OFF)
     change.write(change.PENDING, json.dumps({'text': TEXT, 'until': time.monotonic() + 60}))
     ok('a change waits for a yes: nothing is checked, and status says so', 'waiting' in check(5) and len(subjects()) == n and re.match(r'A change is waiting for your answer: undoing in (59|60) seconds', out(keys.status)))
-    os.remove(change.PENDING)
     nft()
+    on()
+    change.write(change.PENDING, json.dumps({'text': TEXT, 'until': time.monotonic() + 60, 'keys': {NAS: 'new'}}))
+    open(change.OFF, 'w').close()
+    o = out(keys.status)
+    ok('status while turning it on waits for a yes: the cables are shown as they are', 'cable-lock is off' not in o and o.count(' on, 0 dropped') == 3) or print(o)
+    os.remove(change.OFF)
+    change.write(change.CONFIRMED, '')
+    o = out(keys.status)
+    ok('status while the first setup waits for a yes: the same, and when its keys are saved', 'No cable is locked' not in o and o.count(' on, 0 dropped') == 3 and re.search(rf'{NAS} .* its new key is saved with your yes', o)) or print(o)
+    change.write(change.PENDING, json.dumps({'text': '', 'until': time.monotonic() + 60, 'keys': {}}))
+    change.write(change.CONFIRMED, TEXT)
+    ok('status while unlocking the last cable waits for a yes', 'No cable is locked' in out(keys.status))
+    os.remove(change.PENDING)
     use('broken')
     check(4)
     ok("the settings can't be read: an email", subjects()[n:] == ["cable-lock can't check the devices: can't read the settings"])
+    nft(table='other')
+    check(4)
+    ok("and then the rules are gone too, as after a restart: one that says that nothing is locked, and what to do", subjects()[n + 1:] == ["Nothing is locked: can't read the settings"] and 'Any device' in mails()[-900:] and 'choose Apply' in mails().replace('=\n', '')[-900:]) or print(mails()[-900:])
+    open(change.OFF, 'w').close()
+    ok('but not when it was turned off', 'nothing is locked' not in check())
+    os.remove(change.OFF)
+    nft()
     use(TEXT)
     check()
     ok('a test email', keys.test_mail() is None and subjects()[-1] == 'Test of cable-lock')

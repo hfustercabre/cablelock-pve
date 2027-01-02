@@ -235,6 +235,14 @@ def _earlier():
         return f"the earlier rules can't be loaded, so nothing is locked now: {x}"
 
 
+def _kept(s):
+    """the saved keys of the devices that get another name: it can come from the settings file, where the key is not"""
+    old = confirmed_or_none()
+    was, now = settings.devices(old), settings.devices(s)
+    keys = {n: read(os.path.join(KEYS, o)) for n, o in settings.same_devices(old, s).items() if was[o][0]['check'] == now[n][0]['check'] != 'none'}
+    return {n: k for n, k in keys.items() if k}
+
+
 def apply(text, write_file=True, keys=None, api_key='', base=None):
     """Puts new settings in use. If they wait for a yes, gives when they are undone without it: that says which change the yes is for. None if they are already saved: no rule changes, or cable-lock is off.
     keys: {device: its key}, saved together with them. base: what in_use() gave when these changes were begun; refused if it's another now."""
@@ -251,7 +259,7 @@ def apply(text, write_file=True, keys=None, api_key='', base=None):
         except settings.Wrong:      # the confirmed copy is damaged: any change is a new one
             same = False
         waits = not is_off() and not same
-        return _apply({'text': text, 'write': write_file, 'keys': keys or {}, 'api_key': api_key, 'on': False}, waits)
+        return _apply({'text': text, 'write': write_file, 'keys': _kept(s) | (keys or {}), 'api_key': api_key, 'on': False}, waits)
 
 
 def _waits(until):

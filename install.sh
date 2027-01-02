@@ -8,7 +8,8 @@ from=${CABLE_LOCK_FROM:-https://github.com/hfustercabre/cablelock-pve/releases/l
 stop(){ echo "cable-lock: $1. Nothing was installed." >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || stop "run it as root"
-[[ "$(pveversion 2>/dev/null)" == pve-manager/9.* ]] || stop "this is not Proxmox VE 9"
+# An update is let through on a later Proxmox, as the package itself does
+[[ "$(dpkg-query -W -f '${db:Status-Status}' cable-lock 2>/dev/null)" == installed || "$(pveversion 2>/dev/null)" == pve-manager/9.* ]] || stop "this is not Proxmox VE 9"
 folder=$(mktemp -d); trap 'rm -rf "${folder:?}"' EXIT
 chmod 755 "$folder"     # apt reads the package as another user
 cd "$folder"

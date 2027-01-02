@@ -14,6 +14,8 @@ is "the right package: installed" "$(line) $(there)" "0 installed"
 printf '#!/bin/sh\n/usr/bin/apt-get.real "$@"; exit 100\n' > /tmp/apt; mv /usr/bin/apt-get /usr/bin/apt-get.real; install -m 755 /tmp/apt /usr/bin/apt-get
 is "apt fails for another package: not called uninstalled" "$(line) $(grep -c 'Nothing was installed' /tmp/o) $(grep -c 'apt failed' /tmp/o)" "1 0 1"; mv /usr/bin/apt-get.real /usr/bin/apt-get
 is "the same line again: still there" "$(line) $(there)" "0 installed"
+echo 'pve-manager/10.0.1/x' > /etc/pretend-version; is "the same line on a later Proxmox: it still updates" "$(line)" 0
+apt-get remove -yq cable-lock >/dev/null 2>&1; is "but doesn't install there" "$(line) $(grep -c 'not Proxmox VE 9. Nothing was installed' /tmp/o) $(there)" "1 1 config-files"
 is "no file left behind in /tmp" "$(find /tmp -maxdepth 1 -name 'tmp.*' | wc -l)" 0
 of(){ grep -o 'bash -c "$(curl [^)]*)"' "$1"; }
 is "the README's line is the script's own, from the latest release, which holds it" "$([ "$(of README.md)" = "$(of install.sh)" ] && echo same) $(of README.md | grep -c '/releases/latest/download/install.sh)') $(grep -c '^ *gh release create .* install.sh$' .github/workflows/release.yml)" "same 1 1"

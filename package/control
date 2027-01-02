@@ -7,7 +7,7 @@ Section: admin
 Priority: optional
 Homepage: https://github.com/hfustercabre/cablelock-pve
 Description: CableLock PVE: each network cable lets in only its own devices
- Every physical port of a Proxmox VE machine accepts only the devices chosen
- for it, by their MAC address, and an email warns when one of them no longer
- shows its own key.
+ Each network port of a Proxmox VE machine that you lock accepts only the
+ devices chosen for it, by their MAC address, and an email warns when one of
+ them no longer shows its own key. Installing it locks nothing.
  A change to the rules undoes itself unless it is confirmed.

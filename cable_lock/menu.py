@@ -48,8 +48,8 @@ class Watch(threading.Thread):
             wanted |= self.again.is_set()
             self.again.clear()
             try:
+                self.ports = network.ports()        # first: they are there too when the saved settings can't be read
                 s = change.confirmed()
-                self.ports = network.ports()
                 self.dropped, self.error = keys.locked(s) if not change.is_off() else ({}, '')
                 if wanted or time.monotonic() - asked > 60:
                     self.devices = keys.look(s) if not change.is_off() else {}
@@ -355,9 +355,11 @@ class Menu:
         """How to check the key of a device: (check, address, key), or None to go back. now: what it has already."""
         head = [Row(f'How can {name} show that it is itself?', colour='bold'), Row(f'{mac}  {ip}'), Row()]
         host = ip or (now or {}).get('address', '').rsplit(':', 1)[0] * ((now or {}).get('check') != 'unifi')
+        host *= host.count(':') < 2         # an IPv6 address can't be asked
         found = self.answers(host) if host else []
         while True:
-            rows = head + [Row(('SSH key' if how == 'ssh' else 'Certificate') + f' at {a}', (how, a, k)) for how, a, k in found]
+            rows = head + [Row(('SSH key' if how == 'ssh' else 'Certificate') + f' at {a}', (how, a, k)) for how, a, k in found if k]
+            rows += [Row(f'SSH at {a}: {keys.Unproven()}', colour='yellow') for _, a, k in found if not k]
             rows += [Row('Nothing answered at ' + host)] * bool(host and not found)
             rows += [Row('Ask at another address', 'ask'), Row('UniFi says if it is online (only for UniFi devices)', 'unifi'), Row('No key: only its MAC is checked', 'none'), Row(),
                      Row('An email warns when the key is another one. With only the MAC, a copy of it is not noticed.')]
@@ -376,14 +378,15 @@ class Menu:
                 return r
 
     def answers(self, host):
-        """[(check, address, key)] of what answers there with a key that it really has"""
+        """[(check, address, key)] of what answers there with a key that it really has. '' for an SSH key that it can't prove"""
         self.ui.busy(f'Asking {host} for a key…')
         ask = [(how, host if ':' in host else f'{host}:{p}') for how, ports in PORTS.items() for p in (ports if ':' not in host else (0,))]
 
         def one(how, a):
             try:
-                k = keys.show(how, a)
-                return None if keys.ask({'check': how, 'address': a}, k) else (how, a, k)
+                return how, a, keys.proven(how, a)
+            except keys.Unproven:
+                return how, a, ''
             except keys.FAIL:
                 return None
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
@@ -405,20 +408,21 @@ class Menu:
             if not self.trust(name, 'unifi', a, k):
                 return None
             self.trusted.add((a, k))
-        api = self.api or ('' if self.refused_api else keys.api_key())
-        if not api:
-            api = self.ui.ask(['An API key of UniFi. You make it in UniFi, in Integrations. It is saved on this machine, for root only.'], 'API key', secret=True, test=self.some)
-            self.api = api or ''
-        if not api:
-            return None
-        self.ui.busy('Asking UniFi…')
-        why = keys.by_unifi(a, k, mac, api)
-        if why:
-            if 'answers 401' in why or 'answers 403' in why:
-                self.api, self.refused_api = '', True       # the next time it asks for another one
+        while True:
+            api = self.api or ('' if self.refused_api else keys.api_key())
+            if not api:
+                api = self.ui.ask(['An API key of UniFi. You make it in UniFi, in Integrations. It is saved on this machine, for root only.'], 'API key', secret=True, test=self.some)
+                self.api = api or ''
+            if not api:
+                return None
+            self.ui.busy('Asking UniFi…')
+            why = keys.by_unifi(a, k, mac, api)
+            if not why:
+                return 'unifi', a, k
             self.ui.say('It didn\'t work:', why, colour='red')
-            return None
-        return 'unifi', a, k
+            if not keys.api_refused(why):
+                return None
+            self.api, self.refused_api = '', True       # so it asks for another one
 
     @staticmethod
     def some(x):
@@ -493,7 +497,7 @@ class Menu:
             elif at == 'learn':
                 self.ui.busy(f"Asking {d['address']}…")
                 try:
-                    key = keys.show(d['check'], d['address'])
+                    key = keys.proven(d['check'], d['address'])
                 except FAIL as x:
                     self.ui.say('No key:', keys.short(x), colour='red')
                     continue
@@ -604,20 +608,22 @@ class Menu:
             heard = network.heard()
         except FAIL:
             heard = {}
-        while True:
-            ports = dict(sorted(network.ports().items()))
+
+        def rows():
+            ports = dict(sorted((self.watch.ports or network.ports()).items()))
             chosen[:] = [p for p in chosen if p in ports and not ports[p]['why']]
-            rows = [Row('Which ports do you want to lock?', colour='bold'), Row('Only the devices that you choose will work on them.'), Row()]
+            r = [Row('Which ports do you want to lock?', colour='bold'), Row('Only the devices that you choose will work on them.'), Row('To find a port, unplug its cable and watch this list.'), Row()]
             for p, x in ports.items():
                 n = len(heard.get(p, {}))
                 if x['why']:
-                    rows.append(Row(f'    {p:<15} {x["why"]}', colour='dim'))
+                    r.append(Row(f'    {p:<15} {x["why"]}', colour='dim'))
                 else:
-                    rows.append(Row(f"[{'x' if p in chosen else ' '}] {p:<15} {x['bridge'][:10]:<10} " + (f'{n} device{"s" * (n != 1)}' if x['cable'] else 'no cable'), p, space=True))
+                    r.append(Row(f"[{'x' if p in chosen else ' '}] {p:<15} {x['bridge'][:10]:<10} " + (f'{n} device{"s" * (n != 1)}' if x['cable'] else 'no cable'), p, space=True))
                     if x['manage']:
-                        rows.append(Row('    you manage Proxmox through this one', colour='yellow'))
+                        r.append(Row('    you manage Proxmox through this one', colour='yellow'))
             n = len(chosen)
-            rows += [Row(), Row(f'Continue with {n} port{"s" * (n > 1)}', 'go') if n else Row('Choose at least one port to continue.', colour='dim')]
+            return r + [Row(), Row(f'Continue with {n} port{"s" * (n > 1)}', 'go') if n else Row('Choose at least one port to continue.', colour='dim')]
+        while True:
             k, at = self.ui.pick(rows, '↑↓ - move   Enter - choose', start=at)
             if k == BACK or at == 'go':
                 return k == NEXT
@@ -726,9 +732,9 @@ class Menu:
     def draft(self, port):
         return self.drafts.setdefault(port, {'port': port, 'name': '', 'devices': {}, 'open': set()})
 
-    def steps(self, plan, leave):
-        """Goes through [(line of the left column, the question)], forwards and back: each is told if it's reached going back. False if the user leaves, going back from the start or with q. leave: asks if that was meant"""
-        i, back, left = 0, False, [(f'{n} {t}', '', '') for n, t in enumerate(STEPS, 1)]
+    def steps(self, plan, leave, names=STEPS):
+        """Goes through [(line of the left column, the question)], forwards and back: each is told if it's reached going back. False if the user leaves, going back from the start or with q. leave: asks if that was meant. names: the left column"""
+        i, back, left = 0, False, [(f'{n} {t}', '', '') for n, t in enumerate(names, 1)]
         self.ui.leave = leave
         try:
             while i < len(plan()):
@@ -768,7 +774,8 @@ class Menu:
     def lock(self, port):
         self.drafts, api = {}, self.api
         d = self.draft(port)
-        if self.steps(lambda: self.of_port(d), lambda: not d['name'] or self.ui.yes(f'Stop locking {port}?', 'Your answers for it are lost.')):
+        plan = [(i - 1, ask) for i, ask in self.of_port(d)]
+        if self.steps(lambda: plan, lambda: not d['name'] or self.ui.yes(f'Stop locking {port}?', 'Your answers for it are lost.'), (*STEPS[1:4], 'Apply')):
             self.take(d)
         else:
             self.api = api          # not one typed for this port

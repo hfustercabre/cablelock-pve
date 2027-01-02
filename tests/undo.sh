@@ -50,7 +50,15 @@ key ssh 192.0.2.9:22 >/dev/null; is "the API key of UniFi: kept while a device u
 sed -i s/$A/$B/ $SET; is "another MAC by hand, checked by its SSH key: it is said" "$(hint)" 1
 key ssh 192.0.2.9:22 >/dev/null
 is "another kind of check by hand: says that the saved key is an old one, not for a new address alone" "$(key certificate 192.0.2.9:443) $(key certificate 192.0.2.8:443)" "1 0"
-want $B
+cp $SET /tmp/before; echo mine > /etc/cable-lock/keys/it; sed -i 's/device.it/device.that/' $SET; o=$(cable-lock apply </dev/null)
+is "a device renamed by hand: its saved key goes with the name" "$(grep -c 'one: rename it to that' <<<"$o") $(grep -c 'no saved key' <<<"$o") $(ls /etc/cable-lock/keys) $(cat /etc/cable-lock/keys/that)" "1 0 that mine"
+sed -i 's/device.that/device.it/; s/"certificate"/"ssh"/' $SET; cable-lock apply </dev/null >/dev/null; is "renamed by hand, with another kind of check: its key was for the other one" "$(ls /etc/cable-lock/keys)" ""; cp /tmp/before $SET; cable-lock apply </dev/null >/dev/null
+want $A; ask y; o=$(echo n | cable-lock off); is "off, answered no: still locked" "$? $(grep -c 'Nothing changed' <<<"$o") $(state)" "1 1 yes no"
+is "on, when it is on already: refused" "$(cable-lock on 2>&1 </dev/null | grep -c 'already on') $(state)" "1 yes no"
+: > $SET; ask kill; s=$(state); sleep 3.7; is "the last cable unlocked, without a yes: open, then locked again" "$s, $(state)" "yes yes, yes no"
+ask y; sleep 3.7; is "and with a yes: open, and no rules left" "$(state) $(nft list tables | grep -c cable-lock)" "yes yes 0"
+touch /var/lib/cable-lock/off; is "on, with no cable set up: refused" "$(cable-lock on 2>&1 </dev/null | grep -c 'No cable is set up yet')" 1; rm /var/lib/cable-lock/off
+want $A; ask y; want $B
 # a window that ends between its note and its rules, then a yes in another one
 py(){ python3 -c "import sys; sys.path.insert(0, '/usr/lib/cable-lock'); from cable_lock import change; $1"; }
 want $A; ask y; want $B

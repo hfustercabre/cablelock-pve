@@ -108,7 +108,8 @@ ok('the order of the file and its empty lines change no rule', settings.passes(s
 new = settings.parse(change('device.kvm', 'device.kvm2').replace('[90]', '[10]').replace('00:40', '00:41').replace('"nic2"', '"nic3"').replace('behind = "sw-main"\n', ''))
 said = settings.changes(s, new)
 ok(f'the changes, as the user reads them {said}', said == ['nas: unlock nic2', 'switch: anyone on VLAN 10', 'switch: VLAN 90 only for its devices', 'switch: rename kvm to kvm2',
-                                                      'laptop: behind no other device', 'nas: lock nic3', 'nas: add nas, 02:00:00:00:00:41, untagged'])
+                                                      'laptop: behind no other device', 'nas: lock nic3', 'nas: add nas, 02:00:00:00:00:41, untagged, MAC only'])
+ok('a new device: said how it is checked', 'switch: add kvm, 02:00:00:00:00:20, untagged, check ssh at 192.0.2.20:22' in settings.changes({'cable': {}}, s))
 ok('no changes, nothing said', settings.changes(s, s) == [])
 print(f'RESULT {good} of {good + bad}')
 sys.exit(bool(bad))

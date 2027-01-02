@@ -1,6 +1,6 @@
 [Unit]
 Description=Only the known devices on the locked cables
-After=networking.service
+After=networking.service nftables.service
 # On before the VMs start, off after they stop. Only an order: they start even if the rules fail
 Before=pve-guests.service
 # Never refused for being started many times in a row

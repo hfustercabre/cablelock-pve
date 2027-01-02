@@ -217,13 +217,26 @@ def vlan(v):
     return f'VLAN {v}' if v else 'untagged'
 
 
+def same_devices(old, new):
+    """{its new name: its old one} of the devices that only got another name: the same MAC on the same port"""
+    before, r = {x['port']: x['device'] for x in old['cable'].values()}, {}
+    for x in new['cable'].values():
+        gone = {v['mac']: d for d, v in before.get(x['port'], {}).items() if d not in x['device']}
+        r |= {d: gone[v['mac']] for d, v in x['device'].items() if v['mac'] in gone and d not in before[x['port']]}
+    return r
+
+
+def checked(v):
+    return f"check {v['check']}" + (f" at {v['address']}" if v['check'] != 'none' else '')
+
+
 def changes(old, new):
     """What is different, one line for each thing, as the user reads it before applying."""
     r = []
     for c, x in old['cable'].items():
         if x['port'] not in [y['port'] for y in new['cable'].values()]:
             r.append(f"{c}: unlock {x['port']}")
-    before = {x['port']: (c, x) for c, x in old['cable'].items()}
+    before, renamed = {x['port']: (c, x) for c, x in old['cable'].items()}, same_devices(old, new)
     for c, x in new['cable'].items():
         o, y = before.get(x['port'], (None, {'open_vlans': [], 'device': {}}))
         if o is None:
@@ -236,19 +249,19 @@ def changes(old, new):
         for d, v in x['device'].items():
             was = y['device'].get(d)
             if was is None:
-                same = next((g for g, w in gone.items() if w['mac'] == v['mac']), None)
+                same = renamed.get(d)
                 if same:
                     was = gone.pop(same)
                     r.append(f'{c}: rename {same} to {d}')
                 else:
-                    r.append(f"{c}: add {d}, {v['mac']}, " + ', '.join(map(vlan, v['vlans'])))
+                    r.append(f"{c}: add {d}, {v['mac']}, " + ', '.join([*map(vlan, v['vlans']), checked(v) if v['check'] != 'none' else 'MAC only']))
                     continue
             if was['mac'] != v['mac']:
                 r.append(f"{d}: MAC {was['mac']} to {v['mac']}")
             if was['vlans'] != v['vlans']:
                 r.append(f'{d}: ' + ', '.join(map(vlan, v['vlans'])))
             if (was['check'], was.get('address')) != (v['check'], v.get('address')):
-                r.append(f"{d}: check {v['check']}" + (f" at {v['address']}" if v['check'] != 'none' else ''))
+                r.append(f'{d}: {checked(v)}')
             if was.get('behind') != v.get('behind'):
                 r.append(f'{d}: ' + (f"behind {v['behind']}" if v.get('behind') else 'behind no other device'))
         r += [f"{c}: remove {d}, {v['mac']}" for d, v in gone.items()]
