@@ -46,7 +46,7 @@ The checksum catches a damaged download, not somebody who takes over the GitHub 
 
 Installing locks nothing. Run `cable-lock`, and it asks which ports to lock, which devices belong on each, who may use each VLAN and how to check each device's key.
 
-A port is known by its name, such as `eno1`, and an update of Proxmox can change those names. Proxmox's own `pve-network-interface-pinning` gives them names that stay: use it, and restart, before you lock. If a name changes later, unlock that cable and lock it again, or change its `port` in the settings file, which keeps its devices and their keys.
+A port is known by its name, such as `eno1`, and an update of Proxmox can change those names. Proxmox's own `pve-network-interface-pinning` gives them names that stay: use it, and restart, before you lock. If a name changes later, unlock that cable and lock it again, or change its `port` in the settings file and run `cable-lock apply`, which keeps its devices and their keys.
 
 ## You can't lock yourself out by accident
 
