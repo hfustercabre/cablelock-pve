@@ -804,6 +804,8 @@ try:
     change.write(change.CONFIRMED, '')
     o = out(keys.status)
     ok('status while the first setup waits for a yes: the same, and when its keys are saved', 'No cable is locked' not in o and o.count(' on, 0 dropped') == 3 and re.search(rf'{NAS} .* its key is saved with your yes', o) and o.count('with your yes') == 1) or print(o)
+    change.write(change.PENDING, json.dumps({'text': TEXT, 'until': time.monotonic() + 60, 'keys': {NAS: ''}}))
+    ok('status while a device that takes the name of another waits for a yes, without a key: not that one\'s', re.search(rf'{NAS} .* no saved key', out(keys.status)))
     change.write(change.PENDING, json.dumps({'text': '', 'until': time.monotonic() + 60, 'keys': {}}))
     change.write(change.CONFIRMED, TEXT)
     ok('status while unlocking the last cable waits for a yes', out(keys.status).endswith('\nNo cable is locked\n'))

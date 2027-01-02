@@ -445,7 +445,7 @@ def status():
         n = d.get(c)
         print(f"{c:<24} {x['port']:<15} " + ('?' if c not in d else ('off' if rules.there(x['port']) else 'off: the port is missing') if n is None else f'on, {n} dropped'))
         for m, v in x['device'].items():
-            print(f"  {m:<22} {v['mac']:<15} " + ('only its MAC is checked' if v['check'] == 'none' else 'its key is saved with your yes' if new.get(m) else say(r[m]) if m in r else 'not checked'))
+            print(f"  {m:<22} {v['mac']:<15} " + ('only its MAC is checked' if v['check'] == 'none' else 'its key is saved with your yes' if new.get(m) else 'no saved key' if m in new else say(r[m]) if m in r else 'not checked'))
 
 
 def learn(*names):
